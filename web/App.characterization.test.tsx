@@ -328,10 +328,8 @@ it('returns an operator signing in from an incident link to that exact recovery'
     authenticated: false,
   });
   await screen.findByRole('heading', { name: 'Open your workspace' });
-  fireEvent.click(
-    within(screen.getByRole('main')).getByRole('button', { name: 'Sign in', exact: true }),
-  );
-  await screen.findByRole('button', { name: 'Approve rollback', exact: true });
+  fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('button', { name: 'Approve rollback' });
   expect(screen.queryByLabelText('What went wrong?')).not.toBeInTheDocument();
   expect(state.mutations.map((request) => request.path)).toEqual(['/api/local/session']);
 });
