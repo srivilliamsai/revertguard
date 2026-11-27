@@ -42,13 +42,13 @@ test('recovery cards stay separated from recent incidents while scrolling', asyn
         .poll(() => gapBetween(proposal, deployment), {
           message: 'Proposal and deployment spacing at ' + width + 'px width',
         })
-        .toBeGreaterThanOrEqual(23);
+        .toBeGreaterThanOrEqual(16);
       await expect
         .poll(() => gapBetween(controls, recent), {
           message:
             'Recent incidents spacing at ' + width + 'px width after ' + offset + 'px scroll',
         })
-        .toBeGreaterThanOrEqual(23);
+        .toBeGreaterThanOrEqual(16);
     }
     if (width === 1280) {
       await page.evaluate(() => window.scrollTo(0, 160));

@@ -44,21 +44,25 @@ authentication and is intentionally unsuitable for public hosting.
 
 ## Try the workflow
 
-1. Open the workspace and describe the incident.
+1. Open the dashboard, choose **Workspace**, and describe the incident.
 2. Select **Investigate incident**. Inspect the deployment, logs and approved runbook.
 3. Review version 13 → 12, the expected revision, and the five-minute approval window.
 4. Select **Approve rollback**. The separate executor consumes approval once, compares
    the current revision, changes the simulated alias, and executes three health checks.
 5. See the resulting deployment state and complete audit record.
 
-The frontend contains Overview, Dashboard, Workspace and Projects. The **Local demo**
-badge identifies simulation mode. Private operations stay behind the operator session.
+Sign-in opens **Dashboard**. A protected incident or project link returns to that exact
+page after sign-in. Public navigation contains Overview and Evidence; signed-in
+navigation contains Dashboard, Workspace and Projects. Local views are labelled as
+simulation. Private operations stay behind the operator session.
 
 ## Dashboard and public evidence
 
 Open **Dashboard** to review service connections, recorded health, pending approvals,
 investigation history and outcomes. Period, project, status and search filters narrow
-the view. Reports export allowlisted JSON/CSV facts without descriptions, logs,
+the view. History shows ten records per page, with expandable details and exact incident
+links. **Export** downloads allowlisted JSON/CSV facts for the period and project;
+history status and search filters do not change the report scope. Exports omit descriptions, logs,
 operator identity or approval material. Health checks run only after **Check health**;
 dashboard rendering reads stored records and never starts a model or recovery.
 
@@ -67,7 +71,10 @@ are not complete AWS billing. Recovery duration is creation-to-verification time
 not full-outage MTTR. Counts are bounded to the latest 500 indexed records, with a
 coverage notice when truncated. Legacy records retain unknown origin and usage.
 
-Open **Safety evidence** (`/proof`) without signing in to inspect the recorded AWS
+Usage, charts and measurement notes are under **Usage and analytics**. An exhausted
+allowance is explicit; existing history and recovery review remain accessible.
+
+Open **Evidence** (`/proof`) without signing in to inspect the recorded AWS
 recovery, rules, architecture, build story and competition checklist. It is a static,
 redacted package. Five deployed adversarial requests passed on November 27: request
 Guardrails blocked each before native harness invocation, without creating a proposal,

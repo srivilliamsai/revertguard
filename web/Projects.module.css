@@ -1,8 +1,8 @@
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 32px;
   align-items: start;
+  gap: 24px;
 }
 .list {
   display: grid;
@@ -13,13 +13,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  padding: 22px 0;
   border-bottom: 1px solid #ded9d0;
+  padding: 16px 0;
 }
 .row a {
   color: inherit;
-  font-size: 20px;
   text-decoration: none;
+  font-size: 17px;
 }
 .row a:hover {
   text-decoration: underline;
@@ -34,6 +34,7 @@
   gap: 12px;
   align-items: center;
   flex-wrap: wrap;
+  margin-top: 16px;
 }
 .columns {
   display: grid;
@@ -96,8 +97,13 @@
 }
 .details {
   margin-top: 20px;
+  border-top: 1px solid #ded9d0;
+  padding: 12px 0;
+  margin: 12px 0;
 }
 .details summary {
+  padding: 4px 0;
+  font-size: 14px;
   cursor: pointer;
 }
 .span {
@@ -113,4 +119,27 @@
     flex-direction: column;
     gap: 12px;
   }
+}
+.group {
+  border: 0;
+  padding: 0;
+  margin: 0 0 20px;
+  min-width: 0;
+}
+.group legend {
+  font-size: 16px;
+  font-weight: 500;
+  padding: 0;
+  margin-bottom: 12px;
+}
+.details[open] > .field,
+.details[open] > .columns {
+  margin-top: 12px;
+}
+.nextAction {
+  padding: 14px 0;
+  font-size: 14px;
+}
+.nextAction strong {
+  font-weight: 500;
 }

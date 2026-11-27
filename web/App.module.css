@@ -184,26 +184,26 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 44px 0 30px;
+  padding: 24px 0 20px;
 }
 .workspaceHeading h1 {
-  font-size: 40px;
   line-height: 1.15;
   font-weight: 400;
-  letter-spacing: -1.5px;
+  font-size: 32px;
+  letter-spacing: -1px;
 }
 .workspaceHeading p {
   font-size: 14px;
   color: #545454;
-  margin-top: 12px;
+  margin-top: 7px;
 }
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 20px 0;
   border-top: 1px solid #e8e5df;
   border-bottom: 1px solid #e8e5df;
-  margin-bottom: 28px;
+  padding: 12px 0;
+  margin-bottom: 20px;
 }
 .stats > div {
   border-left: 1px solid #e8e5df;
@@ -233,15 +233,15 @@
 .workGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr);
-  gap: 24px;
   align-items: start;
   padding-bottom: 48px;
+  gap: 20px;
 }
 .investigationColumn,
 .recoveryColumn {
   display: grid;
-  gap: 24px;
   min-width: 0;
+  gap: 20px;
 }
 .historyCard {
   grid-column: 2;
@@ -249,15 +249,15 @@
 .card {
   background: #f9f8f6;
   border-radius: 16px;
-  padding: 28px;
   min-width: 0;
+  padding: 22px;
 }
 .cardHeading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 .cardHeading h2 {
   font-size: 18px;
@@ -363,7 +363,7 @@
 .evidence {
   display: grid;
   gap: 10px;
-  margin-top: 24px;
+  margin-top: 18px;
 }
 .evidence details {
   background: #fff;
@@ -376,10 +376,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 26px;
   cursor: pointer;
   list-style: none;
   font-size: 14px;
+  min-height: 30px;
 }
 .evidence summary > span {
   display: inline-flex;
@@ -455,11 +455,11 @@
   align-items: center;
   justify-content: center;
   gap: 30px;
-  padding: 26px 0;
+  padding: 16px 0;
 }
 .approvalVersions > span {
-  font-size: 38px;
   letter-spacing: -1.5px;
+  font-size: 32px;
 }
 .approvalVersions > svg {
   color: #545454;
@@ -482,8 +482,8 @@
   font-size: 13px;
   color: #545454;
   line-height: 1.6;
-  margin-bottom: 24px;
   overflow-wrap: anywhere;
+  margin-bottom: 16px;
 }
 .approvalDescription strong {
   font-weight: 500;
@@ -493,7 +493,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 28px;
+  margin-top: 20px;
 }
 .awaiting h3 {
   font-size: 19px;
@@ -516,11 +516,11 @@
   justify-content: space-between;
   gap: 10px;
   margin: 0 -10px;
-  padding: 12px 10px;
   border-radius: 6px;
   text-decoration: none;
   font-size: 13px;
   color: #3b3b3b;
+  padding: 8px 10px;
 }
 .historyItem > div {
   min-width: 0;
@@ -530,16 +530,16 @@
 }
 .historyItem > div > span {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-line-clamp: 1;
 }
 .historyItem small {
   display: block;
   color: #545454;
-  margin-top: 6px;
   font-size: 12px;
+  margin-top: 4px;
 }
 .historyItem:hover,
 .historyActive {
@@ -554,8 +554,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 0;
   font-size: 13px;
+  padding: 7px 0;
 }
 .timeline li:first-child {
   padding-top: 0;
@@ -566,12 +566,12 @@
 .timelineIcon {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
   flex-shrink: 0;
   border: 1px solid #d8d4cb;
   border-radius: 50%;
   background: #fff;
+  width: 20px;
+  height: 20px;
 }
 .timeline time {
   color: #545454;
@@ -795,5 +795,93 @@
   }
   .login h1 {
     font-size: 36px;
+  }
+}
+/* Compact operational views retain the original design tokens. */
+.historyCard .cardHeading a {
+  font-size: 12px;
+}
+.snapshot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 20px;
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid #dfd9d0;
+}
+.snapshot dt {
+  color: #545454;
+  font-size: 12px;
+}
+.snapshot dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.recordedText,
+.evidence .logText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  .workspaceHeading {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 20px 0 16px;
+    gap: 12px;
+  }
+  .workspaceHeading h1 {
+    font-size: 28px;
+  }
+  .workspaceHeading p {
+    font-size: 13px;
+  }
+  .workspaceHeading .button {
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .selectedGrid .recoveryColumn {
+    grid-row: 1;
+  }
+  .selectedGrid .investigationColumn {
+    grid-row: 2;
+  }
+  .card {
+    padding: 20px;
+  }
+  .workGrid {
+    gap: 16px;
+  }
+  .investigationColumn,
+  .recoveryColumn {
+    gap: 16px;
+  }
+  .nav {
+    justify-content: flex-start;
+    gap: 24px;
+  }
+  .nav a {
+    font-size: 13px;
+  }
+  .headerAction {
+    display: inline-flex;
+    margin-left: auto;
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+  .demoBadge {
+    display: none;
+  }
+  .operator {
+    margin-left: auto;
+  }
+  .footer {
+    flex-wrap: wrap;
+    gap: 10px 20px;
   }
 }

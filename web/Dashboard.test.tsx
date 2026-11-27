@@ -53,6 +53,7 @@ it('renders measured data and unavailable metrics without probing targets', asyn
   await screen.findByRole('heading', { name: 'Your services' });
   expect(screen.getAllByText('Verified recoveries')[0]).toBeVisible();
   expect(screen.getAllByText('Unavailable').length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText('Usage and analytics'));
   expect(screen.getByText(/Deterministic simulation/)).toBeVisible();
   expect(
     calls.every((call) => call.method === 'GET' && call.path.startsWith('/api/dashboard')),
@@ -102,11 +103,24 @@ it('the public evidence page makes no private API requests', async () => {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { name: /A recovery agent/ });
+  await screen.findByRole('heading', { name: 'Recovery evidence' });
   expect(
     screen.getByText(
-      `${evidence.stress_passed} / ${evidence.stress_cases.length} deployed cases passed`,
+      `${evidence.stress_passed} / ${evidence.stress_cases.length} blocked before the native harness`,
     ),
   ).toBeVisible();
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('keeps unresolved reviews visible even when the short actions list omits them', async () => {
+  const data = structuredClone(fixture);
+  data.actions = [];
+  data.incidents[0].status = 'needs_review';
+  data.incidents[0].uncertain = true;
+  mount(data);
+  expect(await screen.findByRole('link', { name: 'Review incident' })).toHaveAttribute(
+    'href',
+    data.incidents[0].href,
+  );
+  expect(screen.queryByText('Nothing waiting on you')).not.toBeInTheDocument();
 });

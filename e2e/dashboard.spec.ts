@@ -56,10 +56,11 @@ test('history filtering and downloads use the redacted report contract', async (
   await page.getByLabel('Status', { exact: true }).selectOption('blocked');
   const items = (await (await filtered).json()).items;
   await expect(
-    page.getByRole('region', { name: 'Incident history' }).locator('article'),
+    page.getByRole('table', { name: 'Incident history' }).locator('tbody tr:not([hidden])'),
   ).toHaveCount(items.length);
   expect(items.every((row: { status: string }) => row.status === 'blocked')).toBe(true);
   const ready = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: 'JSON', exact: true }).click();
   const download = await ready;
   const content = await readFile((await download.path())!, 'utf8');
@@ -80,10 +81,10 @@ test('public evidence stays static, honest and accessible without a session', as
     return route.abort();
   });
   await page.goto('/proof');
-  await expect(page.getByRole('heading', { name: /A recovery agent/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recovery evidence' })).toBeVisible();
   await expect(
     page.getByText(
-      `${evidence.stress_passed} / ${evidence.stress_cases.length} deployed cases passed`,
+      `${evidence.stress_passed} / ${evidence.stress_cases.length} blocked before the native harness`,
     ),
   ).toBeVisible();
   await expect(page.getByRole('img', { name: /Recorded RevertGuard AWS workspace/ })).toBeVisible();

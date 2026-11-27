@@ -9,20 +9,41 @@ labelled separately. Source and hosted checks are available at
 
 | Command | Observed result |
 | --- | --- |
-| `npm run check` | 41 frontend and 275 backend tests; TypeScript, Ruff and production build passed. |
+| `npm run check` | 55 frontend and 275 backend tests; TypeScript, Ruff and production build passed. |
 | `npm run format:check` | Passed. Python formatting also passed. |
 | `npm run evaluate` | 8/8 deterministic simulator cases. `cloud_verified` is false. |
-| `npm run test:e2e` | 27 browser tests passed, including owner boundaries, mobile and accessibility. |
+| `npm run test:e2e` | 32 browser tests passed, including owner boundaries, mobile and accessibility. |
 | `npm run test:preview` | 2 production-preview workflow tests passed. |
 | `npm run cloud:build` | Locked Linux ARM64 packaging passed. |
 | `npm run cloud:check` | 30 offline infrastructure assertions passed, including direct public evidence routing and API/asset isolation. |
 | `npm run cloud:synth` | Strict synthesis passed without AWS credentials or lookups. |
 | `npm run proof:check` | Static evidence, labels, observations and redaction checks passed. |
 
-The later source-link change also passed frontend tests, types, build and the focused
-public-evidence browser/accessibility test. Hosted CI runs the full checks from the
-published source; its actual result is reported by GitHub Actions rather than inferred
-from local results. The original four root design files remain unchanged.
+Hosted CI runs the full checks from the published source; its actual result is
+reported by GitHub Actions rather than inferred from local results. The original
+four root design files remain byte-identical.
+
+## Compact interface review
+
+The same one-service, one-incident local fixture measured 2,241px before and 1,141px
+after at both 1,280px and 1,440px desktop widths (49% shorter). At 390px it measured
+3,193px before and 1,557px after (51% shorter), with recorded service health in the
+first 844px screen. The collapsed public Evidence page decreased from 4,656px to
+1,142px at 1,440px. These are simulator/fixture layout measurements, not new cloud
+recovery observations.
+
+Browser checks cover ten-record pagination across 23 records, filtering and exports,
+loading/error/empty/exhausted states, disclosure errors, mobile approval ordering,
+exact incident links, screenshot-dialog keyboard close/focus return and accessibility.
+OIDC tests cover default and exact return paths, external/traversal redirect rejection,
+PKCE, session expiry and single-use callback handling. Existing stale-revision and
+single-use approval tests remain intact. Characterization changes were reviewed:
+selected incidents hide the new form, technical evidence starts collapsed, quarantine
+warnings remain visible and proposal safeguards remain available.
+
+The concrete frontend deployment review changes only the website asset bundle.
+Backend code, IAM, data resources, parameters and the investigation allowance remain
+unchanged. Live verification uses existing records without paid investigations.
 
 ## Recorded AWS acceptance
 

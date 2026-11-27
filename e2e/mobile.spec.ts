@@ -24,7 +24,8 @@ for (const width of [320, 375, 390, 430, 768]) {
       await mkdir('artifacts/screenshots', { recursive: true });
       await page.screenshot({ path: 'artifacts/screenshots/mobile-demo.png' });
     }
-    await page.getByRole('button', { name: 'Start investigation', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open dashboard', exact: true }).tap();
+    await page.getByRole('link', { name: 'Workspace', exact: true }).tap();
     await expect(page.getByLabel('What went wrong?')).toBeVisible();
     await expectPageToFit(page);
     await page.getByLabel('What went wrong?').fill(incidentDescription);
@@ -32,10 +33,7 @@ for (const width of [320, 375, 390, 430, 768]) {
     await expect(page.getByRole('button', { name: 'Approve rollback', exact: true })).toBeEnabled();
     await expectPageToFit(page);
     if (width === 390) expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page
-      .getByRole('navigation', { name: 'Main navigation' })
-      .getByRole('link', { name: 'Overview' })
-      .tap();
+    await page.getByRole('link', { name: 'RevertGuard', exact: true }).tap();
     await expect(page.getByRole('heading', { name: 'A safer way back to healthy.' })).toBeVisible();
   });
 }
@@ -43,7 +41,8 @@ for (const width of [320, 375, 390, 430, 768]) {
 test('touchscreen operator completes recovery on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Start investigation', exact: true }).tap();
+  await page.getByRole('button', { name: 'Open dashboard', exact: true }).tap();
+  await page.getByRole('link', { name: 'Workspace', exact: true }).tap();
   const description = page.getByLabel('What went wrong?');
   await expect(description).toBeVisible();
   await description.tap();

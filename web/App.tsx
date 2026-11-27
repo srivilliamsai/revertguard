@@ -31,9 +31,10 @@ import {
   type Session,
 } from './types';
 import s from './App.module.css';
+import StatusBadge from './StatusBadge';
 import { runtime } from './runtime';
 import ProjectsPage from './ProjectsPage';
-import { beginCloudSignIn, cloudSignOut, finishCloudSignIn } from './cloudAuth';
+import { appReturnPath, beginCloudSignIn, cloudSignOut, finishCloudSignIn } from './cloudAuth';
 
 const DashboardPage = lazy(() => import('./DashboardPage'));
 const ProofPage = lazy(() => import('./ProofPage'));
@@ -75,7 +76,7 @@ export default function App() {
   const session = useQuery({
     queryKey: ['session'],
     queryFn: ({ signal }) => readOperatorSession(query, signal),
-    enabled: location.pathname !== '/proof',
+    enabled: location.pathname.replace(/\/$/, '') !== '/proof',
     refetchInterval: location.pathname.startsWith('/app')
       ? runtime.mode === 'cloud'
         ? 30_000
@@ -86,16 +87,17 @@ export default function App() {
   });
   async function enter() {
     if (signingIn) return;
+    const returnTo = appReturnPath(`${location.pathname}${location.search}${location.hash}`);
     setSigningIn(true);
     setAuthError('');
     try {
       const current = session.data ? await readOperatorSession(query) : null;
       if (runtime.mode === 'cloud' && !current) {
-        await beginCloudSignIn();
+        await beginCloudSignIn(returnTo);
         return;
       }
       setOperatorSession(query, current ?? (await post<Session>('/local/session')));
-      navigate('/app');
+      navigate(returnTo);
     } catch {
       setAuthError('Unable to open the workspace. Please try again.');
     } finally {
@@ -128,28 +130,41 @@ export default function App() {
             RevertGuard
           </NavLink>
           <nav aria-label="Main navigation" className={s.nav}>
-            <NavLink to="/" end className={({ isActive }) => (isActive ? s.activeNav : '')}>
-              Overview
-            </NavLink>
-            <NavLink
-              to="/app/dashboard"
-              className={({ isActive }) => (isActive ? s.activeNav : '')}
-            >
-              Dashboard
-            </NavLink>
-            <NavLink
-              to="/app"
-              end={
-                location.pathname.startsWith('/app/projects') ||
-                location.pathname.startsWith('/app/dashboard')
-              }
-              className={({ isActive }) => (isActive ? s.activeNav : '')}
-            >
-              Workspace
-            </NavLink>
-            <NavLink to="/app/projects" className={({ isActive }) => (isActive ? s.activeNav : '')}>
-              Projects
-            </NavLink>
+            {session.data ? (
+              <>
+                <NavLink
+                  to="/app/dashboard"
+                  className={({ isActive }) => (isActive ? s.activeNav : '')}
+                >
+                  Dashboard
+                </NavLink>
+                <NavLink
+                  to="/app"
+                  end={
+                    location.pathname.startsWith('/app/projects') ||
+                    location.pathname.startsWith('/app/dashboard')
+                  }
+                  className={({ isActive }) => (isActive ? s.activeNav : '')}
+                >
+                  Workspace
+                </NavLink>
+                <NavLink
+                  to="/app/projects"
+                  className={({ isActive }) => (isActive ? s.activeNav : '')}
+                >
+                  Projects
+                </NavLink>
+              </>
+            ) : (
+              <>
+                <NavLink to="/" end className={({ isActive }) => (isActive ? s.activeNav : '')}>
+                  Overview
+                </NavLink>
+                <NavLink to="/proof" className={({ isActive }) => (isActive ? s.activeNav : '')}>
+                  Evidence
+                </NavLink>
+              </>
+            )}
           </nav>
           <span
             className={s.demoBadge}
@@ -163,8 +178,7 @@ export default function App() {
             </button>
           ) : (
             <Button onClick={enter} disabled={signingIn} className={s.headerAction}>
-              {signingIn && <LoaderCircle className={s.spin} size={15} aria-hidden="true" />}Open
-              workspace
+              {signingIn && <LoaderCircle className={s.spin} size={15} aria-hidden="true" />}Sign in
             </Button>
           )}
         </div>
@@ -267,7 +281,7 @@ export default function App() {
       </main>
       <footer className={s.footer}>
         <span>RevertGuard</span>
-        <NavLink to="/proof">Safety evidence</NavLink>
+        <NavLink to="/proof">Evidence</NavLink>
         <span>{runtime.mode === 'cloud' ? 'AWS development sandbox' : 'Local simulation'}</span>
       </footer>
     </>
@@ -281,12 +295,12 @@ function AuthCallback() {
   useEffect(() => {
     let active = true;
     void finishCloudSignIn()
-      .then(() => readOperatorSession(query))
-      .then((session) => {
+      .then(async (returnTo) => ({ session: await readOperatorSession(query), returnTo }))
+      .then(({ session, returnTo }) => {
         if (!active) return;
         if (!session) throw new Error('Operator session unavailable');
         setOperatorSession(query, session);
-        navigate('/app', { replace: true });
+        navigate(appReturnPath(returnTo), { replace: true });
       })
       .catch(() => {
         if (active) setError(true);
@@ -317,7 +331,7 @@ function Overview({ onEnter, busy }: { onEnter: () => void; busy: boolean }) {
         </h1>
         <p>Investigate deployment failures, review the evidence, and approve a recovery.</p>
         <Button onClick={onEnter} disabled={busy}>
-          Start investigation
+          Open dashboard
           <ChevronRight size={17} aria-hidden="true" />
         </Button>
       </div>
@@ -460,7 +474,7 @@ function Workspace({
         <LockKeyhole size={30} strokeWidth={1.5} aria-hidden="true" />
         <h1>Open your workspace</h1>
         <p>Investigate an incident and review a recovery.</p>
-        <Button onClick={onEnter}>Open workspace</Button>
+        <Button onClick={onEnter}>Sign in</Button>
       </section>
     );
   const target = deployment.data?.[0];
@@ -472,7 +486,13 @@ function Workspace({
           <h1>Incident recovery</h1>
           <p>Investigate a failure and review the proposed change.</p>
         </div>
-        <Tag>{target?.environment === 'staging' ? 'Staging' : 'Development'}</Tag>
+        {id ? (
+          <Button secondary onClick={() => navigate(workspacePath)}>
+            New investigation
+          </Button>
+        ) : (
+          <Tag>{target?.environment === 'staging' ? 'Staging' : 'Development'}</Tag>
+        )}
       </section>
       <div className={s.stats}>
         <div>
@@ -500,56 +520,58 @@ function Workspace({
       {deployment.isError && (
         <ErrorNotice>Unable to load the service. Please refresh the page.</ErrorNotice>
       )}
-      <div className={s.workGrid}>
+      <div className={cx(s.workGrid, !!id && s.selectedGrid)}>
         <div className={s.investigationColumn}>
-          <section className={s.card} aria-labelledby="incident-form-title">
-            <div className={s.cardHeading}>
-              <h2 id="incident-form-title">Investigate an incident</h2>
-              <Terminal size={19} aria-hidden="true" />
-            </div>
-            <form onSubmit={investigate} className={s.form}>
-              <label htmlFor="service">Service</label>
-              <div className={s.targetField}>
-                <GitBranch size={17} aria-hidden="true" />
-                <input
-                  id="service"
-                  readOnly
-                  value={
-                    projectId
-                      ? `${target?.name ?? projectId} · ${target?.environment ?? 'Development'}`
-                      : 'Checkout API · Development'
-                  }
-                />
-                <LockKeyhole size={15} aria-hidden="true" />
+          {!id && (
+            <section className={s.card} aria-labelledby="incident-form-title">
+              <div className={s.cardHeading}>
+                <h2 id="incident-form-title">Investigate an incident</h2>
+                <Terminal size={19} aria-hidden="true" />
               </div>
-              <label htmlFor="description">What went wrong?</label>
-              <textarea
-                id="description"
-                rows={4}
-                minLength={5}
-                maxLength={2000}
-                required
-                placeholder="Describe the failure and when it started."
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-              <Button
-                disabled={
-                  busy ||
-                  description.trim().length < 5 ||
-                  (!!current && activeStatuses.has(current.status))
-                }
-              >
-                {busy ? (
-                  <LoaderCircle size={16} className={s.spin} aria-hidden="true" />
-                ) : (
-                  <Activity size={16} aria-hidden="true" />
-                )}
-                Investigate incident
-              </Button>
-              {error && <ErrorNotice>{error}</ErrorNotice>}
-            </form>
-          </section>
+              <form onSubmit={investigate} className={s.form}>
+                <label htmlFor="service">Service</label>
+                <div className={s.targetField}>
+                  <GitBranch size={17} aria-hidden="true" />
+                  <input
+                    id="service"
+                    readOnly
+                    value={
+                      projectId
+                        ? `${target?.name ?? projectId} · ${target?.environment ?? 'Development'}`
+                        : 'Checkout API · Development'
+                    }
+                  />
+                  <LockKeyhole size={15} aria-hidden="true" />
+                </div>
+                <label htmlFor="description">What went wrong?</label>
+                <textarea
+                  id="description"
+                  rows={4}
+                  minLength={5}
+                  maxLength={2000}
+                  required
+                  placeholder="Describe the failure and when it started."
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+                <Button
+                  disabled={
+                    busy ||
+                    description.trim().length < 5 ||
+                    (!!current && activeStatuses.has(current.status))
+                  }
+                >
+                  {busy ? (
+                    <LoaderCircle size={16} className={s.spin} aria-hidden="true" />
+                  ) : (
+                    <Activity size={16} aria-hidden="true" />
+                  )}
+                  Investigate incident
+                </Button>
+                {error && <ErrorNotice>{error}</ErrorNotice>}
+              </form>
+            </section>
+          )}
           {selected.isError && <ErrorNotice>{selected.error.message}</ErrorNotice>}
           {current && <Investigation incident={current} />}
         </div>
@@ -599,7 +621,7 @@ function Workspace({
         <section className={cx(s.card, s.historyCard)}>
           <div className={s.cardHeading}>
             <h2>Recent incidents</h2>
-            <History size={18} aria-hidden="true" />
+            <NavLink to="/app/dashboard">All history</NavLink>
           </div>
           {incidents.isError ? (
             <ErrorNotice>Unable to load recent incidents.</ErrorNotice>
@@ -613,7 +635,9 @@ function Workspace({
                 >
                   <div>
                     <span>{item.description}</span>
-                    <small>{statusLabels[item.status]}</small>
+                    <small>
+                      <StatusBadge value={item.status} /> · {time(item.created_at)}
+                    </small>
                   </div>
                   <ChevronRight size={16} aria-hidden="true" />
                 </NavLink>
@@ -634,9 +658,9 @@ function Investigation({ incident }: { incident: Incident }) {
     <section className={s.card} aria-labelledby="investigation-title">
       <div className={s.cardHeading}>
         <h2 id="investigation-title">Investigation</h2>
-        <span role="status" className={s.tag}>
+        <span role="status">
           {running && <LoaderCircle size={13} className={s.spin} aria-hidden="true" />}
-          {statusLabels[incident.status]}
+          <StatusBadge value={incident.status} />
         </span>
       </div>
       {incident.execution?.verified ? (
@@ -651,13 +675,13 @@ function Investigation({ incident }: { incident: Incident }) {
             </p>
           </div>
         </div>
-      ) : (
+      ) : incident.summary !== incident.block_reason ? (
         <p className={s.diagnosis}>
           {incident.status === 'failed'
             ? 'Unable to complete this investigation. Start a new investigation to try again.'
             : incident.summary}
         </p>
-      )}
+      ) : null}
       {incident.block_reason && (
         <div className={s.blocked}>
           <ShieldX size={19} aria-hidden="true" />
@@ -667,10 +691,16 @@ function Investigation({ incident }: { incident: Incident }) {
           </div>
         </div>
       )}
+      {incident.evidence.some((item) => item.quarantined) && (
+        <p className={s.muted}>
+          Unsafe evidence was quarantined and excluded from the recommendation.
+        </p>
+      )}
+      <DeploymentEvidence incident={incident} />
       {!!incident.evidence.length && (
         <div className={s.evidence}>
-          {incident.evidence.map((item, index) => (
-            <details key={item.id} open={index < 2 || item.quarantined}>
+          {incident.evidence.map((item) => (
+            <details key={item.id}>
               <summary>
                 <span>
                   <FileCheck2 size={16} aria-hidden="true" />
@@ -687,12 +717,47 @@ function Investigation({ incident }: { incident: Incident }) {
                       ? 'Excluded from the recovery recommendation'
                       : 'Version and environment'}
               </span>
-              <p className={item.id === 'errors' ? s.logText : ''}>{item.content}</p>
+              <pre className={item.id === 'errors' ? s.logText : s.recordedText}>
+                {item.content}
+              </pre>
             </details>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function DeploymentEvidence({ incident }: { incident: Incident }) {
+  const item = incident.evidence.find((entry) => entry.id === 'deployment' && !entry.quarantined);
+  if (!item) return null;
+  let fields: Record<string, unknown>;
+  try {
+    fields = JSON.parse(item.content);
+  } catch {
+    return null;
+  }
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return null;
+  const labels: Record<string, string> = {
+    name: 'Service',
+    target_id: 'Target',
+    environment: 'Environment',
+    current_version: 'Recorded version',
+    healthy_version: 'Healthy version',
+    region: 'Region',
+    revision: 'Revision',
+  };
+  return (
+    <dl className={s.snapshot} aria-label="Recorded deployment">
+      {Object.entries(labels).map(([key, label]) =>
+        typeof fields[key] === 'string' ? (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{String(fields[key])}</dd>
+          </div>
+        ) : null,
+      )}
+    </dl>
   );
 }
 
@@ -714,9 +779,17 @@ function Approval({
   const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    if (incident?.status !== 'awaiting_approval' || !incident.proposal) return;
+    const expiry = incident.proposal.expires_at * 1000;
+    setNow(Date.now());
+    if (expiry <= Date.now()) return;
+    const timer = setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (next >= expiry) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [incident?.status, incident?.proposal?.expires_at]);
   async function decide(decision: 'approve' | 'reject') {
     if (!incident?.proposal) return;
     setBusy(true);
@@ -756,7 +829,7 @@ function Approval({
       </div>
       {proposal ? (
         <>
-          <Tag>{statusLabels[incident!.status]}</Tag>
+          <StatusBadge value={incident!.status} />
           <div className={s.approvalVersions}>
             <span className={cx(s.mono, proposal.expected_version.length > 16 && s.longVersion)}>
               {versionLabel(proposal.expected_version)}
@@ -877,7 +950,9 @@ function Timeline({ incident }: { incident: Incident }) {
             <Check size={13} aria-hidden="true" />
           </span>
           <span>{activityTitle(event)}</span>
-          <time dateTime={event.at}>{time(event.at)}</time>
+          <time dateTime={event.at} title={new Date(event.at).toLocaleString()}>
+            {time(event.at)}
+          </time>
         </li>
       ))}
     </ol>

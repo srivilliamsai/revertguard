@@ -16,7 +16,9 @@ export async function expectLocalService(request: APIRequestContext) {
 
 export async function openWorkspace(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Start investigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Open dashboard', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/dashboard$/);
+  await page.getByRole('link', { name: 'Workspace', exact: true }).click();
   await expect(page.getByLabel('What went wrong?')).toBeVisible();
 }
 

@@ -1,0 +1,21 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #efebe3;
+  color: #514b43;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.badge[data-status='awaiting_approval'],
+.badge[data-status='needs_review'] {
+  background: #e9dfcc;
+  color: #4d3c20;
+}
+.badge[data-status='verified'] {
+  background: #e8eee6;
+  color: #32432c;
+}

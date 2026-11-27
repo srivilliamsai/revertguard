@@ -31,6 +31,8 @@ export default function ProjectsPage({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [provider, setProvider] = useState<Provider>('lambda');
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [signalsOpen, setSignalsOpen] = useState(false);
   const [setupSteps, setSetupSteps] = useState<string[]>([]);
   const projects = useQuery({
     queryKey: ['projects'],
@@ -55,6 +57,10 @@ export default function ProjectsPage({
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save. Please try again.');
+      if (creating) {
+        setHealthOpen(true);
+        setSignalsOpen(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -70,6 +76,12 @@ export default function ProjectsPage({
         const name = String(values.get(kind) ?? '').trim();
         return name ? [{ kind, name }] : [];
       });
+      let healthChecks: unknown;
+      try {
+        healthChecks = JSON.parse(String(values.get('health_checks')));
+      } catch {
+        throw new Error('Health-check JSON is invalid. Correct the JSON and save again.');
+      }
       const result = await operatorPost<Project>(query, '/projects', {
         id: values.get('id'),
         name: values.get('name'),
@@ -78,7 +90,7 @@ export default function ProjectsPage({
         environment: values.get('environment'),
         connection,
         log_group: values.get('log_group'),
-        health_checks: JSON.parse(String(values.get('health_checks'))),
+        health_checks: healthChecks,
         event_sources,
       });
       setCreating(false);
@@ -110,7 +122,7 @@ export default function ProjectsPage({
         <h1>Open your workspace</h1>
         <p>Sign in to manage your project connections.</p>
         <button className={s.button} onClick={onEnter}>
-          Open workspace
+          Sign in
         </button>
       </section>
     );
@@ -173,91 +185,132 @@ export default function ProjectsPage({
           <div className={s.cardHeading}>
             <h2>Connect an application</h2>
           </div>
-          <form className={s.form} onSubmit={connect}>
-            <div className={p.columns}>
-              <Field label="Project name" name="name" placeholder="Payments API" required />
-              <Field
-                label="Project ID"
-                name="id"
-                placeholder="payments-dev"
-                pattern="[a-z][a-z0-9-]{2,47}"
-                required
-              />
-              <div className={p.field}>
-                <label htmlFor="connection-kind">Deployment platform</label>
-                <select
-                  id="connection-kind"
-                  value={provider}
-                  onChange={(e) => setProvider(e.target.value as Provider)}
-                >
-                  {Object.entries(providerNames).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Field
-                label="AWS account ID"
-                name="account_id"
-                placeholder="12 digits"
-                pattern="[0-9]{12}"
-                required
-              />
-              <Field label="AWS region" name="region" defaultValue="us-east-1" required />
-              <div className={p.field}>
-                <label htmlFor="environment">Environment</label>
-                <select id="environment" name="environment">
-                  <option value="development">Development</option>
-                  <option value="staging">Staging</option>
-                </select>
-              </div>
-              {connectionFields[provider].map((field) => (
+          <form
+            className={s.form}
+            onSubmit={connect}
+            onInvalidCapture={(event) => {
+              const node = event.target as HTMLElement;
+              const disclosure = node.closest('details');
+              if (disclosure) disclosure.open = true;
+            }}
+          >
+            <fieldset className={p.group}>
+              <legend>Project</legend>
+              <div className={p.columns}>
+                <Field label="Project name" name="name" placeholder="Payments API" required />
                 <Field
-                  key={`${provider}-${field.key}`}
-                  label={field.label}
-                  name={field.key}
-                  placeholder={field.example}
-                  defaultValue={
-                    field.key === 'alias'
-                      ? 'dev'
-                      : field.key === 'release_prefix'
-                        ? 'releases/'
-                        : undefined
-                  }
+                  label="Project ID"
+                  name="id"
+                  placeholder="payments-dev"
+                  pattern="[a-z][a-z0-9-]{2,47}"
                   required
                 />
-              ))}
-              <Field
-                label="CloudWatch log group"
-                name="log_group"
-                placeholder="/aws/lambda/payments-dev"
-                required
-              />
-            </div>
+              </div>
+            </fieldset>
+            <fieldset className={p.group}>
+              <legend>Deployment</legend>
+              <div className={p.columns}>
+                <div className={p.field}>
+                  <label htmlFor="connection-kind">Deployment platform</label>
+                  <select
+                    id="connection-kind"
+                    value={provider}
+                    onChange={(e) => setProvider(e.target.value as Provider)}
+                  >
+                    {Object.entries(providerNames).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Field
+                  label="AWS account ID"
+                  name="account_id"
+                  placeholder="12 digits"
+                  pattern="[0-9]{12}"
+                  required
+                />
+                <Field label="AWS region" name="region" defaultValue="us-east-1" required />
+                <div className={p.field}>
+                  <label htmlFor="environment">Environment</label>
+                  <select id="environment" name="environment">
+                    <option value="development">Development</option>
+                    <option value="staging">Staging</option>
+                  </select>
+                </div>
+                {connectionFields[provider].map((field) => (
+                  <Field
+                    key={`${provider}-${field.key}`}
+                    label={field.label}
+                    name={field.key}
+                    placeholder={field.example}
+                    defaultValue={
+                      field.key === 'alias'
+                        ? 'dev'
+                        : field.key === 'release_prefix'
+                          ? 'releases/'
+                          : undefined
+                    }
+                    required
+                  />
+                ))}
+                <Field
+                  label="CloudWatch log group"
+                  name="log_group"
+                  placeholder="/aws/lambda/payments-dev"
+                  required
+                />
+              </div>
+            </fieldset>
             <p className={p.hint}>
               Keep credentials in AWS. Connection permissions are reviewed separately. ECS and
               CodeDeploy deployments must use the project deployment guard.
             </p>
-            <div className={p.field}>
-              <label htmlFor="health_checks">Health and business checks</label>
-              <textarea
-                key={provider}
-                id="health_checks"
-                name="health_checks"
-                rows={10}
-                defaultValue={JSON.stringify(defaultChecks, null, 2)}
-                required
-              />
+            <fieldset className={p.group}>
+              <legend>Health checks</legend>
               <p className={p.hint}>
-                Each check needs a unique name and expected response fields. HTTPS checks must
-                return the release version and use public URLs without authentication data.
+                Three required checks verify service health, business behavior and the release
+                contract.
               </p>
-            </div>
-            <div className={p.columns}>
-              <Field label="CloudWatch alarm name (optional)" name="cloudwatch" />
-              <Field label="CodePipeline name (optional)" name="codepipeline" />
-            </div>
+              <details
+                className={p.details}
+                open={healthOpen}
+                onToggle={(event) => setHealthOpen(event.currentTarget.open)}
+              >
+                <summary>Advanced health-check JSON</summary>
+                <div className={p.field}>
+                  <label htmlFor="health_checks">Health and business checks</label>
+                  <textarea
+                    key={provider}
+                    id="health_checks"
+                    name="health_checks"
+                    rows={10}
+                    defaultValue={JSON.stringify(defaultChecks, null, 2)}
+                    required
+                  />
+                  <p className={p.hint}>
+                    Each check needs a unique name and expected response fields. HTTPS checks must
+                    return the release version and use public URLs without authentication data.
+                  </p>
+                </div>
+              </details>
+            </fieldset>
+            <details
+              className={p.details}
+              open={signalsOpen}
+              onToggle={(event) => setSignalsOpen(event.currentTarget.open)}
+            >
+              <summary>Optional failure signals</summary>
+              <p className={p.hint}>
+                An approved alarm or pipeline can start an investigation. A person still approves
+                recovery.
+              </p>
+              <div className={p.columns}>
+                <Field label="CloudWatch alarm name (optional)" name="cloudwatch" />
+                <Field label="CodePipeline name (optional)" name="codepipeline" />
+              </div>
+            </details>
             <button className={s.button} disabled={busy}>
               {busy ? 'Saving…' : 'Save connection'}
             </button>
@@ -276,6 +329,10 @@ export default function ProjectsPage({
             </p>
             <form
               className={s.form}
+              onInvalidCapture={(event) => {
+                const details = (event.target as HTMLElement).closest('details');
+                if (details) details.open = true;
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
@@ -300,32 +357,35 @@ export default function ProjectsPage({
                 required
               />
               {project.connection.kind !== 'lambda' && (
-                <div className={p.field}>
-                  <label htmlFor="artifact">Release artifact details</label>
-                  <textarea
-                    id="artifact"
-                    name="artifact"
-                    defaultValue={JSON.stringify(
-                      project.connection.kind === 'ecs'
-                        ? { health_version: 'v1', task_role_arn: null, execution_role_arn: null }
-                        : project.connection.kind === 'cloudfront'
-                          ? { health_version: 'v1', manifest_version: '', sha256: '' }
-                          : {
-                              health_version: 'v1',
-                              s3_location: {
-                                bucket: '',
-                                key: 'releases/app.zip',
-                                version: '',
-                                bundleType: 'zip',
-                                eTag: '',
+                <details className={p.details} open={!!error}>
+                  <summary>Advanced release artifact JSON</summary>
+                  <div className={p.field}>
+                    <label htmlFor="artifact">Release artifact details</label>
+                    <textarea
+                      id="artifact"
+                      name="artifact"
+                      defaultValue={JSON.stringify(
+                        project.connection.kind === 'ecs'
+                          ? { health_version: 'v1', task_role_arn: null, execution_role_arn: null }
+                          : project.connection.kind === 'cloudfront'
+                            ? { health_version: 'v1', manifest_version: '', sha256: '' }
+                            : {
+                                health_version: 'v1',
+                                s3_location: {
+                                  bucket: '',
+                                  key: 'releases/app.zip',
+                                  version: '',
+                                  bundleType: 'zip',
+                                  eTag: '',
+                                },
                               },
-                            },
-                      null,
-                      2,
-                    )}
-                    required
-                  />
-                </div>
+                        null,
+                        2,
+                      )}
+                      required
+                    />
+                  </div>
+                </details>
               )}
               <button className={s.button} disabled={busy}>
                 {busy ? 'Saving…' : 'Save release'}
@@ -388,11 +448,29 @@ export default function ProjectsPage({
                 <dd>{project.region}</dd>
               </div>
             </dl>
-            {project.readiness.map((note) => (
-              <p className={p.hint} key={note}>
-                {note}
-              </p>
-            ))}
+            <p className={p.nextAction}>
+              <strong>
+                {project.status === 'paused'
+                  ? 'Connection paused'
+                  : project.healthy_release_id
+                    ? 'Recovery release saved'
+                    : 'Setup required'}
+              </strong>
+              <br />
+              {project.status === 'paused'
+                ? 'Resume the connection to make recovery available.'
+                : !project.healthy_release_id
+                  ? 'Next: save and verify a healthy release.'
+                  : project.readiness[0] || 'Open Workspace to review incidents.'}
+            </p>
+            <details className={p.details}>
+              <summary>Connection requirements</summary>
+              {project.readiness.map((note) => (
+                <p className={p.hint} key={note}>
+                  {note}
+                </p>
+              ))}
+            </details>
             <div className={p.actions}>
               <button
                 className={`${s.button} ${s.secondary}`}
@@ -460,11 +538,14 @@ export default function ProjectsPage({
                 )}
             </div>
             {setupSteps.length > 0 && (
-              <ol className={p.hint}>
-                {setupSteps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
+              <details className={p.details} open>
+                <summary>Downloaded setup steps</summary>
+                <ol className={p.hint}>
+                  {setupSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </details>
             )}
             {project.event_sources.length > 0 && (
               <>
@@ -506,7 +587,7 @@ export default function ProjectsPage({
             ))}
             {!projects.isPending && !projects.data?.length && (
               <p className={p.hint}>
-                Connect your first application to add its releases and recovery checks.
+                Connect another application to add its releases and recovery checks.
               </p>
             )}
           </section>

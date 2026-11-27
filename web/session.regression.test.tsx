@@ -6,6 +6,7 @@ import App from './App';
 import { operatorApi, setOperatorSession } from './session';
 import type { Session } from './types';
 import sessionFixture from '../backend/tests/baselines/session.json';
+import dashboardFixture from '../backend/tests/baselines/dashboard.json';
 import emptyFixture from '../backend/tests/baselines/validation.json';
 
 let client: QueryClient;
@@ -42,6 +43,9 @@ function mount({ route = '/app', pendingSession = false } = {}) {
       }
       if (!state.authenticated) return json(sessionFixture.anonymous_session.body, 401);
       if (path === '/api/session') return json(sessionFixture.session.body);
+      if (path.startsWith('/api/dashboard/incidents?'))
+        return json({ items: [], coverage: dashboardFixture.coverage, next_cursor: null });
+      if (path.startsWith('/api/dashboard?')) return json(dashboardFixture);
       if (path === '/api/targets') return json(emptyFixture.targets.body);
       if (path === '/api/stats') return json(emptyFixture.stats.body);
       if (path === '/api/incidents' && (!init?.method || init.method === 'GET')) return json([]);
@@ -99,9 +103,7 @@ describe('Session expiry regressions', () => {
     await screen.findByRole('heading', { name: 'Open your workspace' });
     expect(client.getQueryData(['session'])).toBeNull();
     expect(client.getQueryData(['incident', 'earlier-incident'])).toBeUndefined();
-    fireEvent.click(
-      within(screen.getByRole('main')).getByRole('button', { name: 'Open workspace' }),
-    );
+    fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign in' }));
     await screen.findByLabelText('What went wrong?');
     expect(state.newSessions).toBe(1);
   });
@@ -112,8 +114,8 @@ describe('Session expiry regressions', () => {
       expect(client.getQueryData(['session'])).toEqual(sessionFixture.session.body),
     );
     state.authenticated = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Start investigation' }));
-    await screen.findByLabelText('What went wrong?');
+    fireEvent.click(screen.getByRole('button', { name: 'Open dashboard' }));
+    await screen.findByRole('heading', { name: 'Recovery dashboard' });
     expect(state.newSessions).toBe(1);
     expect(state.authenticated).toBe(true);
   });
@@ -127,17 +129,15 @@ describe('Session expiry regressions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Investigate incident' }));
     await screen.findByRole('heading', { name: 'Open your workspace' });
     expect(client.getQueryData(['session'])).toBeNull();
-    fireEvent.click(
-      within(screen.getByRole('main')).getByRole('button', { name: 'Open workspace' }),
-    );
+    fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByLabelText('What went wrong?')).toHaveValue('Checkout is failing.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('does not let an older session response overwrite a newly started session', async () => {
     const { state, finishInitialSession } = mount({ route: '/', pendingSession: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Start investigation' }));
-    await screen.findByLabelText('What went wrong?');
+    fireEvent.click(screen.getByRole('button', { name: 'Open dashboard' }));
+    await screen.findByRole('heading', { name: 'Recovery dashboard' });
     await act(async () => {
       finishInitialSession();
     });

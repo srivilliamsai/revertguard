@@ -9,7 +9,7 @@ test('an expired browser session can reopen the workspace without reloading', as
   await openWorkspace(page);
   await page.context().clearCookies();
   await expect(page.getByRole('heading', { name: 'Open your workspace' })).toBeVisible();
-  await page.getByRole('main').getByRole('button', { name: 'Open workspace' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('What went wrong?')).toBeVisible();
   await investigate(page);
   await expect(page.getByRole('button', { name: 'Approve rollback', exact: true })).toBeEnabled();
@@ -73,7 +73,8 @@ test('overview and workspace pass accessibility checks', async ({ page }) => {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await mkdir('artifacts/screenshots', { recursive: true });
   await page.screenshot({ path: 'artifacts/screenshots/demo.png', fullPage: true });
-  await page.getByRole('button', { name: 'Start investigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Open dashboard', exact: true }).click();
+  await page.getByRole('link', { name: 'Workspace', exact: true }).click();
   await expect(page.getByLabel('What went wrong?')).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
@@ -106,12 +107,7 @@ test('operator can reject a proposed change', async ({ page }) => {
 test('product navigation and workspace omit development tools', async ({ page }) => {
   await openWorkspace(page);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link')).toHaveText([
-    'Overview',
-    'Dashboard',
-    'Workspace',
-    'Projects',
-  ]);
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Workspace', 'Projects']);
   await expect(page.getByText('Local demo', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Local scenario')).toHaveCount(0);
   await expect(
@@ -121,5 +117,5 @@ test('product navigation and workspace omit development tools', async ({ page })
   ).toHaveCount(0);
   await page.goto('/proof');
   await expect(page).toHaveURL('/proof');
-  await expect(page.getByRole('heading', { name: /A recovery agent/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recovery evidence' })).toBeVisible();
 });

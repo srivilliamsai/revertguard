@@ -211,6 +211,7 @@ function observeScreen() {
     evidence: Array.from(main.querySelectorAll('details')).map((detail) => ({
       title: text(detail.querySelector('summary')!),
       open: detail.open,
+      content: text(detail.querySelector('pre') ?? detail),
     })),
   };
 }
@@ -218,7 +219,7 @@ function observeScreen() {
 describe('UI characterization: existing public and session screens', () => {
   it('records the signed-out overview', async () => {
     mount({ route: '/', authenticated: false });
-    await screen.findByRole('button', { name: 'Open workspace' });
+    await screen.findByRole('button', { name: 'Sign in' });
     await settled();
     expect(observeScreen()).toMatchSnapshot();
   });
@@ -316,4 +317,41 @@ describe('UI characterization: requests and failure responses', () => {
     await settled();
     expect({ requests: state.mutations, screen: observeScreen() }).toMatchSnapshot();
   });
+});
+
+it('returns an operator signing in from an incident link to that exact recovery', async () => {
+  const incident = regression.incident.body as Incident;
+  const state = mount({
+    route: `/app/incidents/${incident.id}`,
+    fixture: regression,
+    incident,
+    authenticated: false,
+  });
+  await screen.findByRole('heading', { name: 'Open your workspace' });
+  fireEvent.click(
+    within(screen.getByRole('main')).getByRole('button', { name: 'Sign in', exact: true }),
+  );
+  await screen.findByRole('button', { name: 'Approve rollback', exact: true });
+  expect(screen.queryByLabelText('What went wrong?')).not.toBeInTheDocument();
+  expect(state.mutations.map((request) => request.path)).toEqual(['/api/local/session']);
+});
+
+it('shows recorded deployment JSON as readable fields without exposing technical sections by default', async () => {
+  const incident = structuredClone(regression.incident.body) as Incident;
+  incident.evidence[0].content = JSON.stringify({
+    target_id: 'checkout-dev',
+    environment: 'development',
+    current_version: '13',
+    healthy_version: '12',
+    region: 'us-east-1',
+    revision: 'recorded-revision',
+  });
+  mount({ route: `/app/incidents/${incident.id}`, fixture: regression, incident });
+  const snapshot = await screen.findByLabelText('Recorded deployment');
+  expect(snapshot).toHaveTextContent('Targetcheckout-dev');
+  expect(snapshot).toHaveTextContent('Revisionrecorded-revision');
+  const original = screen.getByText('Deployment snapshot').closest('details')!;
+  expect(original.open).toBe(false);
+  fireEvent.click(within(original).getByText('Deployment snapshot'));
+  expect(within(original).getByText(/"current_version":"13"/)).toBeVisible();
 });

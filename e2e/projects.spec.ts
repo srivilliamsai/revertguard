@@ -16,6 +16,7 @@ test('owned project setup, release history, failure signal and approved recovery
   await page.getByLabel('AWS account ID').fill('123456789012');
   await page.getByLabel('Lambda function name').fill('payments-browser-dev');
   await page.getByLabel('CloudWatch log group').fill('/aws/lambda/payments-browser-dev');
+  await page.getByText('Optional failure signals', { exact: true }).click();
   await page.getByLabel('CloudWatch alarm name (optional)').fill('payments-errors');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole('button', { name: 'Save connection', exact: true }).click();
@@ -33,7 +34,8 @@ test('owned project setup, release history, failure signal and approved recovery
   );
   await page.getByRole('button', { name: 'Simulate failed deployment', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Approve rollback', exact: true })).toBeEnabled();
-  await expect(page.getByLabel('Service', { exact: true })).toHaveValue(/Payments browser test/);
+  await expect(page.getByRole('button', { name: 'New investigation', exact: true })).toBeVisible();
+  await expect(page.getByLabel('What went wrong?')).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve rollback', exact: true }).click();
   await expect(page.getByText('Healthy state restored.', { exact: true })).toBeVisible();
   await expect(page.getByText('v9 to v8 · 3 checks passed', { exact: true })).toBeVisible();

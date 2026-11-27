@@ -2,7 +2,7 @@ import { runtime } from './runtime';
 import type { UserManager } from 'oidc-client-ts';
 
 let manager: UserManager | undefined;
-let callback: Promise<void> | undefined;
+let callback: Promise<string> | undefined;
 
 async function getManager() {
   if (runtime.mode !== 'cloud') throw new Error('Cloud authentication is unavailable');
@@ -34,16 +34,34 @@ export async function cloudAccessToken() {
   return user.access_token;
 }
 
-export async function beginCloudSignIn() {
+export function appReturnPath(value: unknown): string {
+  if (typeof value !== 'string' || !/^\/app(?:[/?#]|$)/.test(value) || value.includes('\\'))
+    return '/app/dashboard';
+  try {
+    const url = new URL(value, window.location.origin);
+    if (
+      url.origin !== window.location.origin ||
+      !(url.pathname === '/app' || url.pathname.startsWith('/app/'))
+    )
+      return '/app/dashboard';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/app/dashboard';
+  }
+}
+
+export async function beginCloudSignIn(returnTo?: string) {
   callback = undefined;
-  await (await getManager()).signinRedirect();
+  await (await getManager()).signinRedirect({ state: { returnTo: appReturnPath(returnTo) } });
 }
 
 export function finishCloudSignIn() {
   // React StrictMode can mount the callback twice; consume OAuth state only once.
   callback ??= (async () => {
-    await (await getManager()).signinRedirectCallback();
+    const user = await (await getManager()).signinRedirectCallback();
+    const state = user.state as { returnTo?: unknown } | undefined;
     window.history.replaceState({}, '', '/auth/callback');
+    return appReturnPath(state?.returnTo);
   })();
   return callback;
 }

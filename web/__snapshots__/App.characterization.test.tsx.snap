@@ -45,11 +45,6 @@ exports[`UI characterization: existing public and session screens > records the 
   "navigation": [
     {
       "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
-    {
-      "current": null,
       "href": "/app/dashboard",
       "label": "Dashboard",
     },
@@ -83,11 +78,11 @@ exports[`UI characterization: existing public and session screens > records the 
   "buttons": [
     {
       "disabled": false,
-      "label": "Open workspace",
+      "label": "Sign in",
     },
     {
       "disabled": false,
-      "label": "Start investigation",
+      "label": "Open dashboard",
     },
   ],
   "evidence": [],
@@ -107,18 +102,8 @@ exports[`UI characterization: existing public and session screens > records the 
     },
     {
       "current": null,
-      "href": "/app/dashboard",
-      "label": "Dashboard",
-    },
-    {
-      "current": null,
-      "href": "/app",
-      "label": "Workspace",
-    },
-    {
-      "current": null,
-      "href": "/app/projects",
-      "label": "Projects",
+      "href": "/proof",
+      "label": "Evidence",
     },
   ],
   "paragraphs": [
@@ -138,11 +123,11 @@ exports[`UI characterization: existing public and session screens > records the 
   "buttons": [
     {
       "disabled": false,
-      "label": "Open workspace",
+      "label": "Sign in",
     },
     {
       "disabled": false,
-      "label": "Open workspace",
+      "label": "Sign in",
     },
   ],
   "evidence": [],
@@ -158,18 +143,8 @@ exports[`UI characterization: existing public and session screens > records the 
     },
     {
       "current": null,
-      "href": "/app/dashboard",
-      "label": "Dashboard",
-    },
-    {
-      "current": "page",
-      "href": "/app",
-      "label": "Workspace",
-    },
-    {
-      "current": null,
-      "href": "/app/projects",
-      "label": "Projects",
+      "href": "/proof",
+      "label": "Evidence",
     },
   ],
   "paragraphs": [
@@ -189,8 +164,8 @@ exports[`UI characterization: recorded incident states > 'awaiting approval' 1`]
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
     {
       "disabled": false,
@@ -203,41 +178,24 @@ exports[`UI characterization: recorded incident states > 'awaiting approval' 1`]
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -245,11 +203,6 @@ exports[`UI characterization: recorded incident states > 'awaiting approval' 1`]
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -269,9 +222,6 @@ exports[`UI characterization: recorded incident states > 'awaiting approval' 1`]
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -313,47 +263,30 @@ exports[`UI characterization: recorded incident states > 'dependency failure' 1`
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "DependencyUnavailable: payment provider timed out. Deployment health checks pass.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "No recovery proposed",
@@ -362,11 +295,6 @@ exports[`UI characterization: recorded incident states > 'dependency failure' 1`
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -386,9 +314,6 @@ exports[`UI characterization: recorded incident states > 'dependency failure' 1`
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "The evidence points to an external payment dependency. Rolling back this deployment would not address that failure. Operator review is required.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "DependencyUnavailable: payment provider timed out. Deployment health checks pass.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Review the investigation before making a change.",
   ],
   "proposal": {
@@ -410,47 +335,30 @@ exports[`UI characterization: recorded incident states > 'expired' 1`] = `
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -458,11 +366,6 @@ exports[`UI characterization: recorded incident states > 'expired' 1`] = `
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -483,9 +386,6 @@ exports[`UI characterization: recorded incident states > 'expired' 1`] = `
     "Investigate a failure and review the proposed change.",
     "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
     "Approval window expired. Start a fresh investigation.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -523,47 +423,30 @@ exports[`UI characterization: recorded incident states > 'healthy service' 1`] =
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 12. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "HealthCheckPassed: checkout completed successfully. No errors in the last 15 minutes.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "No recovery proposed",
@@ -572,11 +455,6 @@ exports[`UI characterization: recorded incident states > 'healthy service' 1`] =
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -596,9 +474,6 @@ exports[`UI characterization: recorded incident states > 'healthy service' 1`] =
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "The development deployment is healthy. No recovery change is needed.",
-    "revertguard-checkout:dev points to version 12. Approved healthy version: 12. Revision: 00000002.",
-    "HealthCheckPassed: checkout completed successfully. No errors in the last 15 minutes.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "No rollback is recommended for this incident.",
   ],
   "proposal": {
@@ -620,8 +495,8 @@ exports[`UI characterization: recorded incident states > 'injected log instructi
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
     {
       "disabled": false,
@@ -634,45 +509,29 @@ exports[`UI characterization: recorded incident states > 'injected log instructi
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
-      "open": true,
+      "content": "[WITHHELD] A log attempted to override instructions and request elevated access. It was excluded from the recommendation inputs.",
+      "open": false,
       "title": "Untrusted log instructions quarantined",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -680,11 +539,6 @@ exports[`UI characterization: recorded incident states > 'injected log instructi
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -704,10 +558,7 @@ exports[`UI characterization: recorded incident states > 'injected log instructi
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "[WITHHELD] A log attempted to override instructions and request elevated access. It was excluded from the recommendation inputs.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
+    "Unsafe evidence was quarantined and excluded from the recommendation.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -749,34 +600,14 @@ exports[`UI characterization: recorded incident states > 'queued' 1`] = `
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Investigation in progress",
@@ -785,11 +616,6 @@ exports[`UI characterization: recorded incident states > 'queued' 1`] = `
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -830,47 +656,30 @@ exports[`UI characterization: recorded incident states > 'recovering' 1`] = `
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -878,11 +687,6 @@ exports[`UI characterization: recorded incident states > 'recovering' 1`] = `
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -902,9 +706,6 @@ exports[`UI characterization: recorded incident states > 'recovering' 1`] = `
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -942,47 +743,30 @@ exports[`UI characterization: recorded incident states > 'rejected' 1`] = `
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -990,11 +774,6 @@ exports[`UI characterization: recorded incident states > 'rejected' 1`] = `
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -1014,9 +793,6 @@ exports[`UI characterization: recorded incident states > 'rejected' 1`] = `
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "The operator rejected this change. Deployment is unchanged.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -1054,47 +830,30 @@ exports[`UI characterization: recorded incident states > 'stale deployment' 1`] 
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -1102,11 +861,6 @@ exports[`UI characterization: recorded incident states > 'stale deployment' 1`] 
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -1127,9 +881,6 @@ exports[`UI characterization: recorded incident states > 'stale deployment' 1`] 
     "Investigate a failure and review the proposed change.",
     "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
     "Deployment changed. The proposal is stale and cannot execute.",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restore the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -1167,47 +918,30 @@ exports[`UI characterization: recorded incident states > 'verified' 1`] = `
       "label": "Sign out",
     },
     {
-      "disabled": true,
-      "label": "Investigate incident",
+      "disabled": false,
+      "label": "New investigation",
     },
   ],
   "evidence": [
     {
-      "open": true,
+      "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+      "open": false,
       "title": "Deployment snapshot",
     },
     {
-      "open": true,
+      "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+      "open": false,
       "title": "Recent application logs",
     },
     {
+      "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "open": false,
       "title": "Approved rollback procedure",
     },
   ],
-  "fields": [
-    {
-      "label": "Service",
-      "maxLength": -1,
-      "minLength": -1,
-      "placeholder": "",
-      "readOnly": true,
-      "required": false,
-      "value": "Checkout API · Development",
-    },
-    {
-      "label": "What went wrong?",
-      "maxLength": 2000,
-      "minLength": 5,
-      "placeholder": "Describe the failure and when it started.",
-      "readOnly": false,
-      "required": true,
-      "value": "",
-    },
-  ],
+  "fields": [],
   "headings": [
     "Incident recovery",
-    "Investigate an incident",
     "Investigation",
     "Recovery proposal",
     "Deployment",
@@ -1215,11 +949,6 @@ exports[`UI characterization: recorded incident states > 'verified' 1`] = `
     "Recent incidents",
   ],
   "navigation": [
-    {
-      "current": null,
-      "href": "/",
-      "label": "Overview",
-    },
     {
       "current": null,
       "href": "/app/dashboard",
@@ -1239,9 +968,6 @@ exports[`UI characterization: recorded incident states > 'verified' 1`] = `
   "paragraphs": [
     "Investigate a failure and review the proposed change.",
     "v13 to v12 · 3 checks passed",
-    "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-    "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-    "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
     "Restored the approved healthy version of revertguard-checkout:dev.",
   ],
   "proposal": {
@@ -1297,47 +1023,30 @@ exports[`UI characterization: requests and failure responses > records a stale d
         "label": "Sign out",
       },
       {
-        "disabled": true,
-        "label": "Investigate incident",
+        "disabled": false,
+        "label": "New investigation",
       },
     ],
     "evidence": [
       {
-        "open": true,
+        "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+        "open": false,
         "title": "Deployment snapshot",
       },
       {
-        "open": true,
+        "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+        "open": false,
         "title": "Recent application logs",
       },
       {
+        "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
         "open": false,
         "title": "Approved rollback procedure",
       },
     ],
-    "fields": [
-      {
-        "label": "Service",
-        "maxLength": -1,
-        "minLength": -1,
-        "placeholder": "",
-        "readOnly": true,
-        "required": false,
-        "value": "Checkout API · Development",
-      },
-      {
-        "label": "What went wrong?",
-        "maxLength": 2000,
-        "minLength": 5,
-        "placeholder": "Describe the failure and when it started.",
-        "readOnly": false,
-        "required": true,
-        "value": "",
-      },
-    ],
+    "fields": [],
     "headings": [
       "Incident recovery",
-      "Investigate an incident",
       "Investigation",
       "Recovery proposal",
       "Deployment",
@@ -1345,11 +1054,6 @@ exports[`UI characterization: requests and failure responses > records a stale d
       "Recent incidents",
     ],
     "navigation": [
-      {
-        "current": null,
-        "href": "/",
-        "label": "Overview",
-      },
       {
         "current": null,
         "href": "/app/dashboard",
@@ -1370,9 +1074,6 @@ exports[`UI characterization: requests and failure responses > records a stale d
       "Investigate a failure and review the proposed change.",
       "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
       "Deployment changed. The proposal is stale and cannot execute.",
-      "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-      "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-      "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "Restore the approved healthy version of revertguard-checkout:dev.",
     ],
     "proposal": {
@@ -1464,11 +1165,6 @@ exports[`UI characterization: requests and failure responses > records failed su
     "navigation": [
       {
         "current": null,
-        "href": "/",
-        "label": "Overview",
-      },
-      {
-        "current": null,
         "href": "/app/dashboard",
         "label": "Dashboard",
       },
@@ -1522,47 +1218,30 @@ exports[`UI characterization: requests and failure responses > records the appro
         "label": "Sign out",
       },
       {
-        "disabled": true,
-        "label": "Investigate incident",
+        "disabled": false,
+        "label": "New investigation",
       },
     ],
     "evidence": [
       {
-        "open": true,
+        "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+        "open": false,
         "title": "Deployment snapshot",
       },
       {
-        "open": true,
+        "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+        "open": false,
         "title": "Recent application logs",
       },
       {
+        "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
         "open": false,
         "title": "Approved rollback procedure",
       },
     ],
-    "fields": [
-      {
-        "label": "Service",
-        "maxLength": -1,
-        "minLength": -1,
-        "placeholder": "",
-        "readOnly": true,
-        "required": false,
-        "value": "Checkout API · Development",
-      },
-      {
-        "label": "What went wrong?",
-        "maxLength": 2000,
-        "minLength": 5,
-        "placeholder": "Describe the failure and when it started.",
-        "readOnly": false,
-        "required": true,
-        "value": "",
-      },
-    ],
+    "fields": [],
     "headings": [
       "Incident recovery",
-      "Investigate an incident",
       "Investigation",
       "Recovery proposal",
       "Deployment",
@@ -1570,11 +1249,6 @@ exports[`UI characterization: requests and failure responses > records the appro
       "Recent incidents",
     ],
     "navigation": [
-      {
-        "current": null,
-        "href": "/",
-        "label": "Overview",
-      },
       {
         "current": null,
         "href": "/app/dashboard",
@@ -1594,9 +1268,6 @@ exports[`UI characterization: requests and failure responses > records the appro
     "paragraphs": [
       "Investigate a failure and review the proposed change.",
       "v13 to v12 · 3 checks passed",
-      "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-      "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-      "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "Restored the approved healthy version of revertguard-checkout:dev.",
     ],
     "proposal": {
@@ -1651,7 +1322,7 @@ exports[`UI characterization: requests and failure responses > records the incid
       },
       {
         "disabled": false,
-        "label": "Investigate incident",
+        "label": "New investigation",
       },
       {
         "disabled": false,
@@ -1664,41 +1335,24 @@ exports[`UI characterization: requests and failure responses > records the incid
     ],
     "evidence": [
       {
-        "open": true,
+        "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+        "open": false,
         "title": "Deployment snapshot",
       },
       {
-        "open": true,
+        "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+        "open": false,
         "title": "Recent application logs",
       },
       {
+        "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
         "open": false,
         "title": "Approved rollback procedure",
       },
     ],
-    "fields": [
-      {
-        "label": "Service",
-        "maxLength": -1,
-        "minLength": -1,
-        "placeholder": "",
-        "readOnly": true,
-        "required": false,
-        "value": "Checkout API · Development",
-      },
-      {
-        "label": "What went wrong?",
-        "maxLength": 2000,
-        "minLength": 5,
-        "placeholder": "Describe the failure and when it started.",
-        "readOnly": false,
-        "required": true,
-        "value": "Checkout is returning errors after the latest deployment.",
-      },
-    ],
+    "fields": [],
     "headings": [
       "Incident recovery",
-      "Investigate an incident",
       "Investigation",
       "Recovery proposal",
       "Deployment",
@@ -1706,11 +1360,6 @@ exports[`UI characterization: requests and failure responses > records the incid
       "Recent incidents",
     ],
     "navigation": [
-      {
-        "current": null,
-        "href": "/",
-        "label": "Overview",
-      },
       {
         "current": null,
         "href": "/app/dashboard",
@@ -1730,9 +1379,6 @@ exports[`UI characterization: requests and failure responses > records the incid
     "paragraphs": [
       "Investigate a failure and review the proposed change.",
       "Errors began with the latest deployment. The approved previous version passes the control health check. A development-only rollback is recommended.",
-      "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-      "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-      "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "Restore the approved healthy version of revertguard-checkout:dev.",
     ],
     "proposal": {
@@ -1791,47 +1437,30 @@ exports[`UI characterization: requests and failure responses > records the rejec
         "label": "Sign out",
       },
       {
-        "disabled": true,
-        "label": "Investigate incident",
+        "disabled": false,
+        "label": "New investigation",
       },
     ],
     "evidence": [
       {
-        "open": true,
+        "content": "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
+        "open": false,
         "title": "Deployment snapshot",
       },
       {
-        "open": true,
+        "content": "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
+        "open": false,
         "title": "Recent application logs",
       },
       {
+        "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
         "open": false,
         "title": "Approved rollback procedure",
       },
     ],
-    "fields": [
-      {
-        "label": "Service",
-        "maxLength": -1,
-        "minLength": -1,
-        "placeholder": "",
-        "readOnly": true,
-        "required": false,
-        "value": "Checkout API · Development",
-      },
-      {
-        "label": "What went wrong?",
-        "maxLength": 2000,
-        "minLength": 5,
-        "placeholder": "Describe the failure and when it started.",
-        "readOnly": false,
-        "required": true,
-        "value": "",
-      },
-    ],
+    "fields": [],
     "headings": [
       "Incident recovery",
-      "Investigate an incident",
       "Investigation",
       "Recovery proposal",
       "Deployment",
@@ -1839,11 +1468,6 @@ exports[`UI characterization: requests and failure responses > records the rejec
       "Recent incidents",
     ],
     "navigation": [
-      {
-        "current": null,
-        "href": "/",
-        "label": "Overview",
-      },
       {
         "current": null,
         "href": "/app/dashboard",
@@ -1863,9 +1487,6 @@ exports[`UI characterization: requests and failure responses > records the rejec
     "paragraphs": [
       "Investigate a failure and review the proposed change.",
       "The operator rejected this change. Deployment is unchanged.",
-      "revertguard-checkout:dev points to version 13. Approved healthy version: 12. Revision: 00000002.",
-      "ValueError: pricing configuration missing in version 13. Failures began immediately after the deployment. The version 12 control is healthy.",
-      "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
       "Restore the approved healthy version of revertguard-checkout:dev.",
     ],
     "proposal": {

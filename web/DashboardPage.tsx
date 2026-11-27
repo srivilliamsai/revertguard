@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,19 +7,18 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCheck,
-  Clock3,
   FolderGit2,
   LockKeyhole,
   RefreshCw,
   Search,
   ShieldCheck,
-  Terminal,
 } from 'lucide-react';
 import { ApiError } from './api';
 import { operatorApi, operatorBlob, operatorPost } from './session';
-import { statusLabels, type Session, type Status } from './types';
+import { statusLabels, type Session } from './types';
 import type { components } from './generated/schema';
 import s from './Dashboard.module.css';
+import StatusBadge from './StatusBadge';
 
 type Snapshot = components['schemas']['DashboardSnapshot'];
 type Incident = components['schemas']['DashboardIncident'];
@@ -43,9 +42,6 @@ function duration(value: number | null | undefined) {
     : value < 60
       ? `${Math.round(value)}s`
       : `${Math.round(value / 60)}m`;
-}
-function status(value: string) {
-  return statusLabels[value as Status] ?? value.replaceAll('_', ' ');
 }
 const version = (value: string) => (/^\d+$/.test(value) ? `v${value}` : value);
 const origin = (value: string | undefined) =>
@@ -73,14 +69,8 @@ export default function DashboardPage({
   const [error, setError] = useState('');
   const [checking, setChecking] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
-  const [now, setNow] = useState(Date.now());
   const [projectOptions, setProjectOptions] = useState<Project[]>([]);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (!document.hidden) setNow(Date.now());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const [exportOpen, setExportOpen] = useState(false);
   const base = new URLSearchParams({ range: filters.range });
   if (filters.project) base.set('project_id', filters.project);
   const dashboard = useQuery({
@@ -92,6 +82,7 @@ export default function DashboardPage({
     refetchIntervalInBackground: false,
   });
   const historyParams = new URLSearchParams(base);
+  historyParams.set('limit', '10');
   if (filters.status) historyParams.set('status', filters.status);
   if (filters.q) historyParams.set('q', filters.q);
   const cursor = cursors[cursors.length - 1];
@@ -142,8 +133,9 @@ export default function DashboardPage({
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNotice(
-        `Downloaded the ${format.toUpperCase()} report. Free text, logs and approval data are excluded.`,
+        `Downloaded the ${format.toUpperCase()} report for the selected period and project.`,
       );
+      setExportOpen(false);
     } catch {
       setError('Unable to download the report. Try again.');
     } finally {
@@ -163,28 +155,41 @@ export default function DashboardPage({
         <h1>Open your dashboard</h1>
         <p>Sign in to review your services, approvals and recovery history.</p>
         <button className={s.primary} onClick={onEnter}>
-          Open workspace <ArrowRight size={16} aria-hidden="true" />
+          Sign in <ArrowRight size={16} aria-hidden="true" />
         </button>
       </section>
     );
   const data = dashboard.data;
+  const exhausted = data?.budget.remaining === 0;
+  const attention = [
+    ...new Map(
+      [...(data?.incidents ?? []), ...(data?.actions ?? [])].map((row) => [
+        `${row.project_id}:${row.id}`,
+        row,
+      ]),
+    ).values(),
+  ]
+    .filter((row) => row.status === 'awaiting_approval' || row.status === 'needs_review')
+    .sort(
+      (a, b) =>
+        Number(a.status !== 'awaiting_approval') - Number(b.status !== 'awaiting_approval') ||
+        (a.expires_at ?? Infinity) - (b.expires_at ?? Infinity),
+    );
   return (
     <div className={s.page}>
       <header className={s.heading}>
         <div>
-          <p className={s.eyebrow}>
-            Operations / {session.mode === 'local' ? 'Local simulation' : 'AWS development'}
-          </p>
           <h1>Recovery dashboard</h1>
-          <p>The state of your services. The changes that need you.</p>
+          <p>{session.mode === 'local' ? 'Local simulation' : 'AWS development'}</p>
         </div>
         <div className={s.headingActions}>
-          <Link className={s.secondary} to="/proof">
-            Safety evidence <ArrowUpRight size={15} aria-hidden="true" />
-          </Link>
-          <Link className={s.primary} to="/app">
-            Investigate incident <ArrowRight size={16} aria-hidden="true" />
-          </Link>
+          {exhausted ? (
+            <span className={s.caption}>New investigations unavailable</span>
+          ) : (
+            <Link className={s.primary} to="/app">
+              Investigate incident <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </header>
       <div className={s.toolbar}>
@@ -213,20 +218,39 @@ export default function DashboardPage({
           </label>
         </div>
         <div className={s.exportActions}>
-          <button
-            className={s.textButton}
-            disabled={!data || downloading}
-            onClick={() => download('csv')}
-          >
-            <ArrowDownToLine size={15} aria-hidden="true" /> CSV
-          </button>
-          <button
-            className={s.textButton}
-            disabled={!data || downloading}
-            onClick={() => download('json')}
-          >
-            JSON
-          </button>
+          <div className={s.exportMenu}>
+            <button
+              className={s.secondary}
+              disabled={!data || downloading}
+              aria-expanded={exportOpen}
+              onClick={() => setExportOpen(!exportOpen)}
+            >
+              <ArrowDownToLine size={15} aria-hidden="true" />{' '}
+              {downloading ? 'Exporting…' : 'Export'}
+            </button>
+            {exportOpen && (
+              <div className={s.exportPanel}>
+                <p>
+                  Selected period and project. Status and search filters do not apply. Free text,
+                  logs and approval data are excluded.
+                </p>
+                <button
+                  className={s.secondary}
+                  onClick={() => download('csv')}
+                  disabled={downloading}
+                >
+                  CSV
+                </button>
+                <button
+                  className={s.secondary}
+                  onClick={() => download('json')}
+                  disabled={downloading}
+                >
+                  JSON
+                </button>
+              </div>
+            )}
+          </div>
           <button
             className={s.iconButton}
             aria-label="Refresh recorded dashboard"
@@ -285,155 +309,87 @@ export default function DashboardPage({
               the displayed history; older records may be omitted.
             </p>
           )}
-          <div className={s.twoColumns}>
-            <section className={s.card} aria-labelledby="attention-title">
-              <div className={s.cardHeading}>
-                <h2 id="attention-title">Needs your attention</h2>
-                <Clock3 size={19} aria-hidden="true" />
-              </div>
-              {(data.actions ?? []).length === 0 ? (
-                <div className={s.calm}>
-                  <ShieldCheck size={26} aria-hidden="true" />
-                  <h3>Nothing waiting on you</h3>
-                  <p>New approvals and investigations needing review appear here.</p>
-                </div>
-              ) : (
+          <div className={s.allowance} role="status">
+            <span>
+              Investigation allowance:{' '}
+              <strong>{data.budget.remaining ?? 'Unknown'} remaining</strong>
+              {data.budget.limit != null && ` of ${data.budget.limit}`}
+            </span>
+            {exhausted && <strong>Exhausted · existing records remain available</strong>}
+          </div>
+          <section className={s.attention} aria-label="Needs your attention">
+            {attention.length === 0 ? (
+              <p className={s.calm}>
+                <ShieldCheck size={16} aria-hidden="true" /> Nothing waiting on you
+              </p>
+            ) : (
+              <>
+                <h2>Needs your attention</h2>
                 <ul className={s.actionList}>
-                  {data.actions.map((row) => (
+                  {attention.map((row) => (
                     <li key={`${row.project_id}:${row.id}`}>
                       <div>
-                        <span className={s.badge}>{status(row.status)}</span>
-                        <h3>{row.project_name}</h3>
+                        <StatusBadge value={row.status} />
+                        <strong>{row.project_name}</strong>
                         <p>
                           {row.uncertain
-                            ? 'A change may have completed. Open the recorded outcome for read-only reconciliation.'
-                            : row.status === 'expired'
-                              ? 'The approval window ended. A new investigation creates a fresh proposal.'
-                              : row.summary || row.description}
+                            ? 'A change may have completed. Review the recorded outcome for reconciliation.'
+                            : row.summary || row.description}
                         </p>
                         {row.status === 'awaiting_approval' && row.expires_at && (
-                          <span className={s.countdown}>
-                            {now < row.expires_at * 1000
-                              ? `${Math.max(0, Math.ceil((row.expires_at * 1000 - now) / 1000))}s left to review`
-                              : 'Approval window ended. Refresh the record.'}
-                          </span>
+                          <ReviewCountdown expires={row.expires_at} />
                         )}
                       </div>
                       <Link className={s.actionLink} to={row.href}>
-                        {row.status === 'awaiting_approval' ? 'Review proposal' : 'Review incident'}
+                        {row.status === 'awaiting_approval' ? 'Review proposal' : 'Review incident'}{' '}
                         <ArrowRight size={16} aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
-            <section className={`${s.card} ${s.usageCard}`} aria-labelledby="usage-title">
-              <div className={s.cardHeading}>
-                <h2 id="usage-title">Investigation allowance</h2>
-                <Terminal size={19} aria-hidden="true" />
-              </div>
-              <div className={s.allowance}>
-                <strong>{data.budget.remaining ?? '—'}</strong>
-                <span>remaining{data.budget.limit != null && ` of ${data.budget.limit}`}</span>
-              </div>
-              <p>
-                {data.budget.used ?? 'Unknown'} used · {data.budget.scope}
-              </p>
-              {data.budget.limit != null && data.budget.used != null && (
-                <meter
-                  aria-label="Investigations used"
-                  min={0}
-                  max={data.budget.limit}
-                  value={data.budget.used}
-                >
-                  {data.budget.used} of {data.budget.limit}
-                </meter>
-              )}
-              <dl className={s.smallMetrics}>
-                <div>
-                  <dt>Reported input tokens</dt>
-                  <dd>{data.metrics.input_tokens?.toLocaleString() ?? 'Unavailable'}</dd>
-                </div>
-                <div>
-                  <dt>Reported output tokens</dt>
-                  <dd>{data.metrics.output_tokens?.toLocaleString() ?? 'Unavailable'}</dd>
-                </div>
-              </dl>
-              <p className={s.caption}>
-                {session.mode === 'local'
-                  ? 'Deterministic simulation. No models or AWS accounts are called.'
-                  : `Usage is available for ${data.metrics.usage_records} recorded investigations. These are reported harness tokens, not a complete AWS bill.`}
-              </p>
-            </section>
-          </div>
+              </>
+            )}
+          </section>
           <section className={s.section} aria-labelledby="services-title">
             <div className={s.sectionHeading}>
               <div>
                 <h2 id="services-title">Your services</h2>
-                <p>Recorded health with the time it was observed.</p>
               </div>
               <Link to="/app/projects" className={s.actionLink}>
                 Manage projects <ArrowUpRight size={16} aria-hidden="true" />
               </Link>
             </div>
-            <div className={s.projectGrid}>
-              {data.projects.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  now={now}
-                  checking={checking === project.id}
-                  onCheck={() => checkHealth(project)}
-                />
-              ))}
-            </div>
-          </section>
-          <div className={s.trendGrid}>
-            <section className={s.card} aria-labelledby="trend-title">
-              <div className={s.cardHeading}>
-                <div>
-                  <h2 id="trend-title">Investigation activity</h2>
-                  <p className={s.caption}>By incident creation date · UTC</p>
-                </div>
-                <Activity size={19} aria-hidden="true" />
-              </div>
-              <Trend days={data.trend} />
-            </section>
-            <section className={s.card} aria-labelledby="timing-title">
-              <div className={s.cardHeading}>
-                <h2 id="timing-title">Measured outcomes</h2>
-                <CheckCheck size={19} aria-hidden="true" />
-              </div>
-              <dl className={s.measurements}>
-                <div>
-                  <dt>Median recovery time</dt>
-                  <dd>{duration(data.metrics.recovery_seconds)}</dd>
-                </div>
-                <div>
-                  <dt>Median approval wait</dt>
-                  <dd>{duration(data.metrics.approval_wait_seconds)}</dd>
-                </div>
-                <div>
-                  <dt>Needs review</dt>
-                  <dd>{data.metrics.needs_review}</dd>
-                </div>
-                <div>
-                  <dt>Failed investigations</dt>
-                  <dd>{data.metrics.failed}</dd>
-                </div>
-              </dl>
-              <p className={s.caption}>
-                Recovery time runs from incident creation to recorded verification. It is not a
-                measurement of the full outage. Missing history stays unavailable.
+            <table className={s.table} aria-label="Services">
+              <thead>
+                <tr>
+                  <th scope="col">Service</th>
+                  <th scope="col">Health</th>
+                  <th scope="col">Release</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.projects.map((project) => (
+                  <ProjectRow
+                    key={project.id}
+                    project={project}
+                    checkedAt={dashboard.dataUpdatedAt}
+                    checking={checking === project.id}
+                    onCheck={() => checkHealth(project)}
+                  />
+                ))}
+              </tbody>
+            </table>
+            {!data.projects.length && (
+              <p className={s.calm}>
+                No services in this view. Choose another project or connect an application.
               </p>
-            </section>
-          </div>
+            )}
+          </section>
           <section className={s.section} aria-labelledby="history-title">
             <div className={s.sectionHeading}>
               <div>
                 <h2 id="history-title">Incident history</h2>
-                <p>Review the evidence and outcome for each investigation.</p>
               </div>
               <span className={s.caption}>
                 Updated{' '}
@@ -493,14 +449,25 @@ export default function DashboardPage({
                 </Link>
               </div>
             ) : (
-              <div className={s.incidentList}>
-                {history.data.items.map((row) => (
-                  <IncidentRow key={`${row.project_id}:${row.id}`} row={row} />
-                ))}
-              </div>
+              <table className={`${s.table} ${s.historyTable}`} aria-label="Incident history">
+                <thead>
+                  <tr>
+                    {['Incident', 'Status', 'Change', 'Created', 'Details'].map((label) => (
+                      <th scope="col" key={label}>
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.data.items.map((row) => (
+                    <IncidentRow key={`${row.project_id}:${row.id}`} row={row} />
+                  ))}
+                </tbody>
+              </table>
             )}
             <div className={s.pagination}>
-              <span className={s.caption}>Page {cursors.length} · up to 20 incidents per page</span>
+              <span className={s.caption}>Page {cursors.length} · up to 10 incidents per page</span>
               <div>
                 <button
                   className={s.secondary}
@@ -521,6 +488,74 @@ export default function DashboardPage({
               </div>
             </div>
           </section>
+          <details className={s.analytics}>
+            <summary>Usage and analytics</summary>
+            <div className={s.trendGrid}>
+              <section className={s.card} aria-labelledby="usage-title">
+                <h2 id="usage-title">Reported usage</h2>
+                <dl className={s.smallMetrics}>
+                  <div>
+                    <dt>Input tokens</dt>
+                    <dd>{data.metrics.input_tokens?.toLocaleString() ?? 'Unavailable'}</dd>
+                  </div>
+                  <div>
+                    <dt>Output tokens</dt>
+                    <dd>{data.metrics.output_tokens?.toLocaleString() ?? 'Unavailable'}</dd>
+                  </div>
+                  <div>
+                    <dt>Investigations used</dt>
+                    <dd>
+                      {data.budget.used ?? 'Unknown'} / {data.budget.limit ?? 'Unknown'}
+                    </dd>
+                  </div>
+                </dl>
+                <p className={s.caption}>
+                  {session.mode === 'local'
+                    ? 'Deterministic simulation. No models or AWS accounts are called.'
+                    : `Usage is available for ${data.metrics.usage_records} recorded investigations. These are reported harness tokens, not a complete AWS bill.`}
+                </p>
+                <p className={s.caption}>Allowance scope: {data.budget.scope}</p>
+              </section>
+              <section className={s.card} aria-labelledby="trend-title">
+                <div className={s.cardHeading}>
+                  <div>
+                    <h2 id="trend-title">Investigation activity</h2>
+                    <p className={s.caption}>By incident creation date · UTC</p>
+                  </div>
+                  <Activity size={19} aria-hidden="true" />
+                </div>
+                <Trend days={data.trend} />
+              </section>
+              <section className={s.card} aria-labelledby="timing-title">
+                <div className={s.cardHeading}>
+                  <h2 id="timing-title">Measured outcomes</h2>
+                  <CheckCheck size={19} aria-hidden="true" />
+                </div>
+                <dl className={s.measurements}>
+                  <div>
+                    <dt>Median recovery time</dt>
+                    <dd>{duration(data.metrics.recovery_seconds)}</dd>
+                  </div>
+                  <div>
+                    <dt>Median approval wait</dt>
+                    <dd>{duration(data.metrics.approval_wait_seconds)}</dd>
+                  </div>
+                  <div>
+                    <dt>Needs review</dt>
+                    <dd>{data.metrics.needs_review}</dd>
+                  </div>
+                  <div>
+                    <dt>Failed investigations</dt>
+                    <dd>{data.metrics.failed}</dd>
+                  </div>
+                </dl>
+                <p className={s.caption}>
+                  Recovery time runs from incident creation to recorded verification. It is not a
+                  measurement of the full outage. Missing history stays unavailable.
+                </p>
+              </section>
+            </div>
+          </details>
           <p className={s.footnote}>
             <LockKeyhole size={14} aria-hidden="true" /> Dashboard counts are recorded observations.
             Every recovery still requires fresh authorization and deployment checks.
@@ -536,92 +571,106 @@ function Metric({ label, value, detail }: { label: string; value: number; detail
     <div>
       <span>{label}</span>
       <strong>{value}</strong>
-      <p>{detail}</p>
+      <p className={s.srOnly}>{detail}</p>
     </div>
   );
 }
-function ProjectCard({
+function ReviewCountdown({ expires }: { expires: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (expires * 1000 <= Date.now()) return;
+    const id = window.setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (next >= expires * 1000) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [expires]);
+  return (
+    <span className={s.countdown}>
+      {now < expires * 1000
+        ? `${Math.ceil((expires * 1000 - now) / 1000)}s left to review`
+        : 'Approval window ended. Refresh the record.'}
+    </span>
+  );
+}
+function ProjectRow({
   project,
-  now,
+  checkedAt,
   checking,
   onCheck,
 }: {
   project: Project;
-  now: number;
+  checkedAt: number;
   checking: boolean;
   onCheck: () => void;
 }) {
-  const cooling =
-    !!project.health_checked_at && now - Date.parse(project.health_checked_at) < 30000;
+  const [now, setNow] = useState(Date.now());
+  const cooldownEnd = project.health_checked_at ? Date.parse(project.health_checked_at) + 30000 : 0;
+  useEffect(() => {
+    setNow(Date.now());
+    const delay = cooldownEnd - Date.now();
+    if (delay > 0) {
+      const id = window.setTimeout(() => setNow(Date.now()), delay + 10);
+      return () => window.clearTimeout(id);
+    }
+  }, [cooldownEnd, checkedAt]);
+  const cooling = now < cooldownEnd;
+  const platform =
+    { lambda: 'Lambda', cloudfront: 'Static website', ecs: 'ECS', codedeploy: 'CodeDeploy' }[
+      project.kind
+    ] ?? project.kind;
   return (
-    <article className={s.projectCard}>
-      <div className={s.cardHeading}>
-        <span className={s.projectKind}>
-          <FolderGit2 size={16} aria-hidden="true" />
-          {project.kind === 'lambda'
-            ? 'Lambda'
-            : project.kind === 'cloudfront'
-              ? 'Static website'
-              : project.kind === 'ecs'
-                ? 'ECS'
-                : 'CodeDeploy'}
-        </span>
-        <span className={s.badge}>{project.status.replaceAll('_', ' ')}</span>
-      </div>
-      <h3>
-        <Link to={project.href}>
+    <tr>
+      <td data-label="Service">
+        <Link className={s.serviceName} to={project.href}>
           {project.name}
-          <ArrowUpRight size={17} aria-hidden="true" />
         </Link>
-      </h3>
-      <p className={s.health}>
-        <Activity size={18} aria-hidden="true" />
-        {project.health === 'healthy'
-          ? 'Healthy at last check'
-          : project.health === 'failing'
-            ? 'Degraded at last check'
-            : project.health === 'dependency_failure'
-              ? 'Dependency issue recorded'
-              : 'Health not checked'}
-      </p>
-      <p className={s.caption}>
-        {age(project.health_checked_at, now)} · {project.environment}
-      </p>
-      <dl className={s.releasePair}>
-        <div>
-          <dt>Current release</dt>
-          <dd>{project.current_version ? version(project.current_version) : 'Unavailable'}</dd>
+        <small>
+          {project.environment} · {platform}
+        </small>
+        {project.status !== 'active' && <small>{project.status.replaceAll('_', ' ')}</small>}
+      </td>
+      <td data-label="Health">
+        <span className={s.health}>
+          <Activity size={16} aria-hidden="true" />
+          {project.health === 'healthy'
+            ? 'Healthy at last check'
+            : project.health === 'failing'
+              ? 'Degraded at last check'
+              : project.health === 'dependency_failure'
+                ? 'Dependency issue recorded'
+                : 'Health not checked'}
+        </span>
+        <small>{age(project.health_checked_at, Math.max(now, checkedAt))}</small>
+      </td>
+      <td data-label="Release">
+        <span>Current {project.current_version ? version(project.current_version) : '—'}</span>
+        <small>Healthy {project.healthy_version ? version(project.healthy_version) : '—'}</small>
+      </td>
+      <td data-label="Actions">
+        <div className={s.projectActions}>
+          <Link to={project.workspace_href ?? project.href} className={s.actionLink}>
+            {project.workspace_href ? 'Open workspace' : 'Finish setup'}
+          </Link>
+          <button
+            className={s.textButton}
+            disabled={checking || cooling || !project.workspace_href}
+            onClick={onCheck}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            {checking ? 'Checking…' : cooling ? 'Check recorded' : 'Check health'}
+          </button>
         </div>
-        <div>
-          <dt>Healthy release</dt>
-          <dd>{project.healthy_version ? version(project.healthy_version) : 'Unavailable'}</dd>
-        </div>
-      </dl>
-      <p className={s.caption}>
-        {project.automatic_detection
-          ? 'Automatic failure signals configured'
-          : project.status === 'simulation'
-            ? 'Local simulation connection'
-            : 'Automatic detection not active'}
-      </p>
-      {(project.readiness ?? []).length > 0 && (
-        <p className={s.readiness}>{project.readiness?.[0]}</p>
-      )}
-      <div className={s.projectActions}>
-        <Link to={project.workspace_href ?? project.href} className={s.actionLink}>
-          {project.workspace_href ? 'Open workspace' : 'Finish setup'}
-          <ArrowRight size={15} aria-hidden="true" />
-        </Link>
-        <button
-          className={s.textButton}
-          disabled={checking || cooling || !project.workspace_href}
-          onClick={onCheck}
-        >
-          <RefreshCw size={14} aria-hidden="true" />
-          {checking ? 'Checking…' : cooling ? 'Check recorded' : 'Check health'}
-        </button>
-      </div>
-    </article>
+        <small>
+          {project.automatic_detection
+            ? 'Automatic failure signals configured'
+            : project.status === 'simulation'
+              ? 'Local simulation connection'
+              : project.readiness?.[0] || 'Automatic detection not active'}
+        </small>
+      </td>
+    </tr>
   );
 }
 function Trend({ days }: { days: Snapshot['trend'] }) {
@@ -682,78 +731,102 @@ function Trend({ days }: { days: Snapshot['trend'] }) {
   );
 }
 function IncidentRow({ row }: { row: Incident }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const expired = row.status === 'expired';
   const workspace = row.href.slice(0, row.href.lastIndexOf('/incidents/'));
   return (
-    <article className={s.incident}>
-      <div className={s.incidentTop}>
-        <div>
+    <>
+      <tr>
+        <td data-label="Incident">
           <span className={s.caption}>
             {row.project_name} · {origin(row.origin)}
           </span>
           <h3>
             <Link to={row.href}>{row.description || 'Recorded investigation'}</Link>
           </h3>
-        </div>
-        <span className={s.badge}>{status(row.status)}</span>
-      </div>
-      <div className={s.incidentMeta}>
-        <time dateTime={row.created_at}>
-          {new Date(row.created_at).toLocaleString([], {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </time>
-        {row.from_version && row.to_version && (
-          <span>
-            {version(row.from_version)} → {version(row.to_version)}
-          </span>
-        )}
-        <Link to={row.href} className={s.actionLink}>
-          View incident <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
-      </div>
-      <details className={s.details}>
-        <summary>Recorded details</summary>
-        <p>{row.summary || 'No summary was recorded.'}</p>
-        <dl className={s.smallMetrics}>
-          <div>
-            <dt>Recovery duration</dt>
-            <dd>{duration(row.recovery_seconds)}</dd>
+        </td>
+        <td data-label="Status">
+          <StatusBadge value={row.status} />
+        </td>
+        <td data-label="Change">
+          {row.from_version && row.to_version
+            ? `${version(row.from_version)} → ${version(row.to_version)}`
+            : '—'}
+        </td>
+        <td data-label="Created">
+          <time dateTime={row.created_at}>
+            {new Date(row.created_at).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </time>
+        </td>
+        <td data-label="Details">
+          <button
+            className={s.textButton}
+            aria-expanded={expanded}
+            aria-controls={detailsId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            Recorded details
+          </button>
+        </td>
+      </tr>
+      <tr className={s.expandedRow} hidden={!expanded}>
+        <td colSpan={5}>
+          <div className={s.details} id={detailsId}>
+            <p>{row.description}</p>
+            <Link to={row.href} className={s.actionLink}>
+              View incident <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+            <p>{row.summary || 'No summary was recorded.'}</p>
+            <dl className={s.smallMetrics}>
+              <div>
+                <dt>Recovery duration</dt>
+                <dd>{duration(row.recovery_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Approval wait</dt>
+                <dd>{duration(row.approval_wait_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Reported tokens (in / out)</dt>
+                <dd>
+                  {row.input_tokens ?? '—'} / {row.output_tokens ?? '—'}
+                </dd>
+              </div>
+            </dl>
+            {(row.screening ?? []).length > 0 ? (
+              <ul className={s.screening}>
+                {row.screening?.map((check, n) => (
+                  <li key={`${check.checkpoint}:${n}`}>
+                    <ShieldCheck size={14} aria-hidden="true" /> {check.checkpoint}: {check.outcome}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={s.caption}>Screening details were not recorded for this incident.</p>
+            )}
+            {row.uncertain && (
+              <p>
+                A change may have completed. Open the incident to reconcile the recorded outcome.
+              </p>
+            )}
+            {expired && (
+              <Link
+                className={s.actionLink}
+                to={workspace}
+                state={{ description: row.description }}
+              >
+                Start a fresh investigation <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            )}
           </div>
-          <div>
-            <dt>Approval wait</dt>
-            <dd>{duration(row.approval_wait_seconds)}</dd>
-          </div>
-          <div>
-            <dt>Reported tokens (in / out)</dt>
-            <dd>
-              {row.input_tokens ?? '—'} / {row.output_tokens ?? '—'}
-            </dd>
-          </div>
-        </dl>
-        {(row.screening ?? []).length > 0 ? (
-          <ul className={s.screening}>
-            {row.screening?.map((check, n) => (
-              <li key={`${check.checkpoint}:${n}`}>
-                <ShieldCheck size={14} aria-hidden="true" /> {check.checkpoint}: {check.outcome}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={s.caption}>Screening details were not recorded for this incident.</p>
-        )}
-        {row.uncertain && (
-          <p>A change may have completed. Open the incident to reconcile the recorded outcome.</p>
-        )}
-        {expired && (
-          <Link className={s.actionLink} to={workspace} state={{ description: row.description }}>
-            Start a fresh investigation <ArrowRight size={15} aria-hidden="true" />
-          </Link>
-        )}
-      </details>
-    </article>
+        </td>
+      </tr>
+    </>
   );
 }

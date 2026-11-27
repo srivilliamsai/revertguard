@@ -66,3 +66,43 @@ describe('Cognito PKCE authentication', () => {
     expect(window.location.search).toBe('');
   });
 });
+
+it.each([
+  ['/app/dashboard', '/app/dashboard'],
+  [
+    '/app/incidents/record-123?tab=details#activity',
+    '/app/incidents/record-123?tab=details#activity',
+  ],
+  [
+    '/app/projects/payments-dev/workspace/incidents/record-123',
+    '/app/projects/payments-dev/workspace/incidents/record-123',
+  ],
+  ['https://other.example/app', '/app/dashboard'],
+  ['//other.example/app', '/app/dashboard'],
+  ['/app/../../outside', '/app/dashboard'],
+  ['/application', '/app/dashboard'],
+  ['/app/\\other.example', '/app/dashboard'],
+  [undefined, '/app/dashboard'],
+])('validates the app return path %s', async (input, expected) => {
+  const { appReturnPath } = await import('./cloudAuth');
+  expect(appReturnPath(input)).toBe(expected);
+});
+
+it('carries an exact incident return path through the single-use OIDC callback', async () => {
+  const { beginCloudSignIn, finishCloudSignIn } = await import('./cloudAuth');
+  const returnTo = '/app/projects/payments-dev/workspace/incidents/incident-123';
+  await beginCloudSignIn(returnTo);
+  expect(fake.signinRedirect).toHaveBeenCalledWith({ state: { returnTo } });
+  fake.signinRedirectCallback.mockResolvedValueOnce({ state: { returnTo } });
+  expect(await finishCloudSignIn()).toBe(returnTo);
+  expect(await finishCloudSignIn()).toBe(returnTo);
+  expect(fake.signinRedirectCallback).toHaveBeenCalledOnce();
+});
+
+it('discards an external path returned in OIDC state', async () => {
+  const { finishCloudSignIn } = await import('./cloudAuth');
+  fake.signinRedirectCallback.mockResolvedValueOnce({
+    state: { returnTo: 'https://other.example/app' },
+  });
+  expect(await finishCloudSignIn()).toBe('/app/dashboard');
+});
