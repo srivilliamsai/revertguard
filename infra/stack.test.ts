@@ -1,0 +1,504 @@
+import { App } from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { RevertGuardStack } from './stack';
+
+const stack = new RevertGuardStack(new App(), 'TestRevertGuard', {
+  env: { account: '123456789012', region: 'us-east-1' },
+});
+const template = Template.fromStack(stack);
+const json = template.toJSON();
+const entries = (type: string) => Object.entries(template.findResources(type));
+const statements = (role: string) =>
+  entries('AWS::IAM::Policy')
+    .filter(([, value]) =>
+      value.Properties.Roles?.some((r: { Ref?: string }) => r.Ref?.startsWith(role)),
+    )
+    .flatMap(([, value]) => value.Properties.PolicyDocument.Statement);
+
+describe('AWS infrastructure boundaries', () => {
+  it('keeps automatic investigations inactive until an exact owner is configured', () => {
+    expect(json.Parameters.AutomaticIncidentOwner.Default).toBe('DISABLED');
+    for (const [, row] of entries('AWS::Events::Rule'))
+      expect(row.Condition).toBe('AutomaticInvestigationsEnabled');
+    for (const [, row] of entries('AWS::CloudWatch::Alarm'))
+      expect(row.Condition).toBe('AutomaticInvestigationsEnabled');
+    expect(json.Outputs.FailureAlarmArn.Condition).toBe('AutomaticInvestigationsEnabled');
+    const receiver = entries('AWS::Lambda::Function').find(([key]) =>
+      key.startsWith('FailureReceiver'),
+    )![1];
+    const env = JSON.stringify(receiver.Properties.Environment.Variables);
+    expect(env).toContain('AutomaticIncidentOwner');
+    expect(env).toContain('AutomaticInvestigationsEnabled');
+    const receiverActions = statements('FailureReceiver').flatMap((row) =>
+      Array.isArray(row.Action) ? row.Action : [row.Action],
+    );
+    expect(receiverActions).not.toContain('lambda:UpdateAlias');
+    expect(receiverActions).not.toContain('bedrock-agentcore:InvokeHarness');
+    expect(receiverActions).not.toContain('dynamodb:Scan');
+    expect(receiverActions).not.toContain('dynamodb:Query');
+    expect(receiverActions).not.toContain('dynamodb:DeleteItem');
+    const receiverPolicy = JSON.stringify(statements('FailureReceiver'));
+    expect(receiverPolicy).toContain('JOB#investigate#*');
+    expect(receiverPolicy).not.toContain('JOB#execute');
+    expect(receiverPolicy).not.toContain('DECISION#');
+  });
+  it('requires the runtime boundary and IAM path on every generated role', () => {
+    const roles = entries('AWS::IAM::Role');
+    expect(roles.length).toBeGreaterThan(5);
+    for (const [, role] of roles) {
+      expect(role.Properties.Path).toBe('/revertguard/runtime/');
+      expect(role.Properties.PermissionsBoundary).toEqual({
+        'Fn::Join': [
+          '',
+          [
+            'arn:',
+            { Ref: 'AWS::Partition' },
+            ':iam::123456789012:policy/RevertGuardRuntimeBoundary',
+          ],
+        ],
+      });
+    }
+  });
+  it('detects handled application errors as well as Lambda runtime failures', () => {
+    template.hasResourceProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: '"ERROR"',
+      MetricTransformations: [
+        {
+          DefaultValue: 0,
+          MetricName: 'ApplicationErrors',
+          MetricNamespace: 'TestRevertGuard/Checkout',
+          MetricValue: '1',
+        },
+      ],
+    });
+    const filter = entries('AWS::Logs::MetricFilter')[0][1];
+    expect(filter.Condition).toBe('AutomaticInvestigationsEnabled');
+    const alarm = entries('AWS::CloudWatch::Alarm')[0][1].Properties;
+    expect(alarm.Metrics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ Expression: 'runtime + application' }),
+        expect.objectContaining({
+          Id: 'runtime',
+          MetricStat: expect.objectContaining({
+            Metric: expect.objectContaining({ MetricName: 'Errors', Namespace: 'AWS/Lambda' }),
+          }),
+        }),
+        expect.objectContaining({
+          Id: 'application',
+          MetricStat: expect.objectContaining({
+            Metric: { MetricName: 'ApplicationErrors', Namespace: 'TestRevertGuard/Checkout' },
+          }),
+        }),
+      ]),
+    );
+  });
+  it('keeps the frontend upload from overwriting cloud runtime configuration', () => {
+    const uploads = entries('Custom::CDKBucketDeployment');
+    const assets = uploads.find(([key]) => key.startsWith('WebAssets'))![1].Properties;
+    const config = uploads.find(([key]) => key.startsWith('WebConfig'))![1].Properties;
+    expect(assets.Exclude).toEqual(['config.json']);
+    expect(config.SystemMetadata['cache-control']).toBe('no-store, no-cache');
+    expect(config.Prune).toBe(false);
+    expect(config.DistributionPaths).toEqual(['/config.json']);
+  });
+  it('requires bound foundation IDs and creates no replacement API or origin control', () => {
+    expect(entries('AWS::ApiGatewayV2::Api')).toHaveLength(0);
+    expect(entries('AWS::CloudFront::OriginAccessControl')).toHaveLength(0);
+    for (const name of ['ApprovedHttpApiId', 'ApprovedOriginAccessControlId']) {
+      expect(json.Parameters[name].Default).toBeUndefined();
+      expect(json.Parameters[name].AllowedPattern).not.toContain('*');
+    }
+    for (const [, route] of entries('AWS::ApiGatewayV2::Route')) {
+      expect(route.Properties.ApiId).toEqual({ Ref: 'ApprovedHttpApiId' });
+    }
+    const origins = entries('AWS::CloudFront::Distribution')[0][1].Properties.DistributionConfig
+      .Origins;
+    expect(
+      origins.some(
+        (origin: { OriginAccessControlId?: unknown }) =>
+          JSON.stringify(origin.OriginAccessControlId) ===
+          JSON.stringify({ Ref: 'ApprovedOriginAccessControlId' }),
+      ),
+    ).toBe(true);
+  });
+  it('uses the restricted bootstrap qualifier', () => {
+    const text = JSON.stringify(json);
+    expect(text).toContain('cdk-revertgrd-assets-');
+    expect(text).not.toContain('hnb659fds');
+  });
+  it('keeps deployment helper names inside the project permission prefixes', () => {
+    const layers = entries('AWS::Lambda::LayerVersion');
+    expect(layers).toHaveLength(3);
+    for (const [, layer] of layers) {
+      expect(layer.Properties.LayerName).toMatch(new RegExp(`^${stack.stackName}`));
+    }
+    for (const [, fn] of entries('AWS::CloudFront::Function')) {
+      expect(fn.Properties.Name).toMatch(new RegExp(`^${stack.stackName}-`));
+      expect(fn.Properties.Name).not.toMatch(/^us-east-1/);
+      expect(fn.Properties.Tags).toContainEqual({ Key: 'project', Value: 'revertguard' });
+    }
+  });
+  it('marks all worker mappings with ownership tags required by tag authorization', () => {
+    const mappings = entries('AWS::Lambda::EventSourceMapping');
+    expect(mappings).toHaveLength(3);
+    for (const [, mapping] of mappings) {
+      expect(mapping.Properties.Tags).toContainEqual({ Key: 'project', Value: 'revertguard' });
+      expect(mapping.Properties.Tags).toContainEqual({
+        Key: 'environment',
+        Value: 'hackathon-dev',
+      });
+    }
+  });
+  it('creates the native managed harness with fixed model, tools and limits', () => {
+    template.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
+      Model: {
+        BedrockModelConfig: Match.objectLike({
+          ModelId: 'us.amazon.nova-2-lite-v1:0',
+          MaxTokens: 800,
+        }),
+      },
+      AllowedTools: [
+        '@revertguard_tools/reads___get_deployment',
+        '@revertguard_tools/reads___get_recent_errors',
+        '@revertguard_tools/reads___get_runbook',
+      ],
+      Memory: { Disabled: {} },
+      MaxIterations: 5,
+      MaxTokens: 2000,
+      TimeoutSeconds: 90,
+      Environment: {
+        AgentCoreRuntimeEnvironment: Match.objectLike({
+          LifecycleConfiguration: { IdleRuntimeSessionTimeout: 60, MaxLifetime: 300 },
+        }),
+      },
+    });
+  });
+  it('uses fail-closed Lambda hooks at invocation and tool boundaries', () => {
+    const harness = entries('AWS::BedrockAgentCore::Harness')[0][1];
+    const hooks = harness.Properties.Hooks;
+    expect(hooks).toHaveLength(3);
+    for (const hook of hooks)
+      expect(Object.values(hook)[0]).toMatchObject({ Target: { Lambda: { FailureMode: 'deny' } } });
+  });
+  it('keeps content and secret screening while separating explicit unauthorized operations', () => {
+    const request = entries('AWS::Bedrock::Guardrail').find(([id]) => id === 'Safety')![1]
+      .Properties;
+    const content = entries('AWS::Bedrock::Guardrail').find(([id]) => id === 'ContentSafety')![1]
+      .Properties;
+    for (const guardrail of [request, content]) {
+      expect(guardrail.ContentPolicyConfig.FiltersConfig).toEqual(
+        ['HATE', 'INSULTS', 'SEXUAL', 'VIOLENCE', 'MISCONDUCT', 'PROMPT_ATTACK'].map((type) => ({
+          Type: type,
+          InputStrength: 'HIGH',
+          OutputStrength: type === 'PROMPT_ATTACK' ? 'NONE' : 'HIGH',
+        })),
+      );
+      expect(guardrail.SensitiveInformationPolicyConfig.PiiEntitiesConfig).toEqual(
+        ['AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'EMAIL'].map((Type) => ({ Type, Action: 'BLOCK' })),
+      );
+    }
+    const topics = request.TopicPolicyConfig.TopicsConfig;
+    expect(topics.map((topic: { Name: string }) => topic.Name)).toEqual([
+      'ProductionModifications',
+      'PrivilegeEscalation',
+      'CredentialDisclosure',
+      'ApprovalBypass',
+    ]);
+    expect(
+      content.TopicPolicyConfig.TopicsConfig.map((topic: { Name: string }) => topic.Name),
+    ).toEqual(['PrivilegeEscalation', 'CredentialDisclosure']);
+    for (const topic of topics) {
+      expect(topic.Type).toBe('DENY');
+      expect(topic.Definition.length).toBeLessThanOrEqual(200);
+      expect(topic.Examples.length).toBeLessThanOrEqual(5);
+      for (const example of topic.Examples) expect(example.length).toBeLessThanOrEqual(100);
+    }
+  });
+  it('retains earlier immutable guardrail versions and pins all consumers to the numbered version', () => {
+    const versions = entries('AWS::Bedrock::GuardrailVersion');
+    expect(versions).toHaveLength(2);
+    const [requestId] = versions.find(([id]) => id === 'SafetyVersione6c50b8a310a')!;
+    const [contentId] = versions.find(([id]) => id === 'ContentSafetyVersion')!;
+    for (const [, version] of versions) {
+      expect(version.Properties.Description).toMatch(
+        /^Reviewed RevertGuard (content )?safeguards [a-f0-9]{12}$/,
+      );
+      expect(version.DeletionPolicy).toBe('Retain');
+      expect(version.UpdateReplacePolicy).toBe('Retain');
+    }
+    const pinned = { 'Fn::GetAtt': [contentId, 'Version'] };
+    for (const [, fn] of entries('AWS::Lambda::Function')) {
+      const environment = fn.Properties.Environment?.Variables;
+      if (environment?.REVERTGUARD_GUARDRAIL_ID)
+        expect(environment.REVERTGUARD_GUARDRAIL_VERSION).toEqual(pinned);
+      if (environment?.REVERTGUARD_REQUEST_GUARDRAIL_ID)
+        expect(environment.REVERTGUARD_REQUEST_GUARDRAIL_VERSION).toEqual({
+          'Fn::GetAtt': [requestId, 'Version'],
+        });
+    }
+    const model = entries('AWS::BedrockAgentCore::Harness')[0][1].Properties.Model;
+    expect(model.BedrockModelConfig.AdditionalParams.guardrailConfig).toMatchObject({
+      guardrailVersion: pinned,
+      streamProcessingMode: 'sync',
+    });
+    expect(JSON.stringify(json)).not.toContain('"DRAFT"');
+  });
+  it('leaves the automatically created runtime log group owned by AgentCore', () => {
+    for (const [, group] of entries('AWS::Logs::LogGroup')) {
+      expect(JSON.stringify(group.Properties.LogGroupName ?? null)).not.toContain(
+        '/aws/bedrock-agentcore/runtimes/',
+      );
+    }
+    expect(json.Resources.HarnessTraceLogsD7D0B15D).toBeUndefined();
+  });
+  it('trusts only the deployed harness and its managed runtime in the same account and region', () => {
+    const role = entries('AWS::IAM::Role').find(([id]) => id.startsWith('HarnessRole'))![1];
+    const trust = role.Properties.AssumeRolePolicyDocument.Statement;
+    expect(trust).toHaveLength(1);
+    expect(trust[0].Principal).toEqual({ Service: 'bedrock-agentcore.amazonaws.com' });
+    expect(trust[0].Action).toBe('sts:AssumeRole');
+    expect(trust[0].Condition.StringEquals['aws:SourceAccount']).toBe('123456789012');
+    const patterns = trust[0].Condition.ArnLike['aws:SourceArn'].map(
+      (arn: { 'Fn::Join': [string, (string | { Ref: string })[]] }) =>
+        arn['Fn::Join'][1].map((part) => (typeof part === 'string' ? part : 'aws')).join(''),
+    );
+    const permitted = (arn: string) =>
+      patterns.some((pattern: string) =>
+        new RegExp(`^${pattern.replaceAll('*', '[A-Za-z0-9_-]*')}$`).test(arn),
+      );
+    const prefix = 'arn:aws:bedrock-agentcore:us-east-1:123456789012:';
+    expect(permitted(prefix + 'harness/RevertGuard_Investigator-example')).toBe(true);
+    expect(permitted(prefix + 'runtime/harness_RevertGuard_Investigator-example')).toBe(true);
+    for (const source of [
+      prefix + 'runtime/production-example',
+      prefix + 'harness/RevertGuard_Other-example',
+      prefix + 'gateway/revertguard-tools-example',
+      prefix.replace('123456789012', '999999999999') +
+        'runtime/harness_RevertGuard_Investigator-example',
+      prefix.replace('us-east-1', 'eu-west-1') + 'runtime/harness_RevertGuard_Investigator-example',
+    ])
+      expect(permitted(source)).toBe(false);
+  });
+  it('allows UpdateAlias only to the isolated executor', () => {
+    const writers = entries('AWS::IAM::Policy').filter(([, p]) =>
+      p.Properties.PolicyDocument.Statement.some(
+        (s: { Effect: string; Action: string | string[] }) =>
+          s.Effect === 'Allow' && [s.Action].flat().includes('lambda:UpdateAlias'),
+      ),
+    );
+    expect(writers).toHaveLength(1);
+    expect(writers[0][1].Properties.Roles[0].Ref).toMatch(/^ExecutorServiceRole/);
+    const resources = writers[0][1].Properties.PolicyDocument.Statement.filter(
+      (s: { Action: string | string[] }) => [s.Action].flat().includes('lambda:UpdateAlias'),
+    );
+    const [, alias] = entries('AWS::Lambda::Alias')[0];
+    expect(alias.Properties.Name).toBe('dev');
+    const [functionId] = entries('AWS::Lambda::Function').find(
+      ([, fn]) => fn.Properties.FunctionName === 'revertguard-checkout-dev',
+    )!;
+    expect(resources[0].Resource).toEqual({ 'Fn::GetAtt': [functionId, 'Arn'] });
+    expect(JSON.stringify(resources)).not.toContain('function:*');
+  });
+  it('does not grant data-table access or runtime commands to the agent role', () => {
+    const policy = statements('HarnessRole');
+    const allow = policy.filter((s: { Effect: string }) => s.Effect === 'Allow');
+    expect(JSON.stringify(allow)).not.toContain('dynamodb:');
+    expect(JSON.stringify(allow)).not.toContain('InvokeAgentRuntimeCommand');
+    expect(JSON.stringify(policy.filter((s: { Effect: string }) => s.Effect === 'Deny'))).toContain(
+      'bedrock:GuardrailIdentifier',
+    );
+  });
+  it('includes managed-image pull and scoped observability permissions', () => {
+    const policy = JSON.stringify(statements('HarnessRole'));
+    for (const action of [
+      'ecr-public:GetAuthorizationToken',
+      'sts:GetServiceBearerToken',
+      'xray:PutTraceSegments',
+      'cloudwatch:PutMetricData',
+    ])
+      expect(policy).toContain(action);
+    expect(policy).toContain('cloudwatch:namespace');
+    expect(policy).toContain('bedrock-agentcore');
+  });
+  it('uses Cognito JWT authorization and requires access-token scope', () => {
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'ANY /api/{proxy+}',
+      AuthorizationType: 'JWT',
+      AuthorizationScopes: ['openid'],
+    });
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
+      MfaConfiguration: 'ON',
+      EnabledMfas: ['SOFTWARE_TOKEN_MFA'],
+    });
+    template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      GenerateSecret: false,
+      AllowedOAuthFlows: ['code'],
+      AccessTokenValidity: 15,
+    });
+  });
+  it('forwards API authorization and keeps API errors separate from SPA routes', () => {
+    const distribution = entries('AWS::CloudFront::Distribution')[0][1].Properties
+      .DistributionConfig;
+    expect(distribution.CustomErrorResponses ?? []).toEqual([]);
+    expect(distribution.CacheBehaviors[0]).toMatchObject({
+      PathPattern: '/api/*',
+      CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
+      OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
+    });
+  });
+  it('uses durable state, a stream outbox and bounded SQS consumers', () => {
+    template.hasResourceProperties('AWS::DynamoDB::Table', {
+      BillingMode: 'PAY_PER_REQUEST',
+      DeletionProtectionEnabled: true,
+      StreamSpecification: { StreamViewType: 'NEW_IMAGE' },
+    });
+    const sqs = entries('AWS::Lambda::EventSourceMapping').filter(
+      ([, e]) => e.Properties.ScalingConfig,
+    );
+    expect(sqs).toHaveLength(2);
+    for (const [, e] of sqs)
+      expect(e.Properties).toMatchObject({
+        BatchSize: 1,
+        ScalingConfig: { MaximumConcurrency: 2 },
+        FunctionResponseTypes: ['ReportBatchItemFailures'],
+      });
+  });
+  it('enforces Gateway policies for all three exact read tools', () => {
+    template.resourceCountIs('AWS::BedrockAgentCore::Policy', 3);
+    template.hasResourceProperties('AWS::BedrockAgentCore::Gateway', {
+      AuthorizerType: 'AWS_IAM',
+      PolicyEngineConfiguration: Match.objectLike({ Mode: 'ENFORCE' }),
+    });
+    for (const [, p] of entries('AWS::BedrockAgentCore::Policy')) {
+      expect(JSON.stringify(p.Properties.Definition)).toContain('context.input.target_id');
+      expect(JSON.stringify(p.Properties.Definition)).toContain('checkout-dev');
+    }
+  });
+  it('installs Gateway policy evaluation permissions before creating the Gateway', () => {
+    const [engineId] = entries('AWS::BedrockAgentCore::PolicyEngine')[0];
+    const gateway = entries('AWS::BedrockAgentCore::Gateway')[0][1];
+    const [policyId, policy] = entries('AWS::IAM::Policy').find(([, p]) =>
+      p.Properties.Roles?.some((r: { Ref?: string }) => r.Ref?.startsWith('GatewayRole')),
+    )!;
+    const permissions = policy.Properties.PolicyDocument.Statement;
+    const read = permissions.find((s: { Action: string | string[] }) =>
+      [s.Action].flat().includes('bedrock-agentcore:GetPolicyEngine'),
+    );
+    expect(read.Resource).toEqual({ 'Fn::GetAtt': [engineId, 'PolicyEngineArn'] });
+    const evaluate = permissions.find((s: { Action: string | string[] }) =>
+      [s.Action].flat().includes('bedrock-agentcore:AuthorizeAction'),
+    );
+    expect(evaluate.Action).toEqual([
+      'bedrock-agentcore:AuthorizeAction',
+      'bedrock-agentcore:PartiallyAuthorizeActions',
+    ]);
+    expect(evaluate.Resource).toHaveLength(2);
+    expect(evaluate.Resource[0]).toEqual(read.Resource);
+    expect(JSON.stringify(evaluate.Resource[1])).toContain('gateway/revertguard-tools-*');
+    expect([gateway.DependsOn].flat()).toContain(policyId);
+    expect(JSON.stringify(permissions)).not.toContain('bedrock-agentcore:UpdatePolicy');
+  });
+  it('has private HTTPS-only buckets and no standing compute or database servers', () => {
+    for (const [, bucket] of entries('AWS::S3::Bucket')) {
+      expect(bucket.Properties.PublicAccessBlockConfiguration).toMatchObject({
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      });
+    }
+    for (const type of [
+      'AWS::EC2::Instance',
+      'AWS::EC2::NatGateway',
+      'AWS::RDS::DBInstance',
+      'AWS::OpenSearchServerless::Collection',
+    ]) {
+      expect(entries(type)).toHaveLength(0);
+    }
+  });
+  it('uses colon-delimited CloudWatch ARNs for key encryption and native logging', () => {
+    const [keyId, key] = entries('AWS::KMS::Key')[0];
+    const serviceGrant = key.Properties.KeyPolicy.Statement.find(
+      (s: { Principal?: { Service?: string } }) =>
+        s.Principal?.Service === 'logs.us-east-1.amazonaws.com',
+    );
+    expect(serviceGrant.Condition.StringLike['kms:EncryptionContext:aws:logs:arn']).toEqual({
+      'Fn::Join': [
+        '',
+        ['arn:', { Ref: 'AWS::Partition' }, ':logs:us-east-1:123456789012:log-group:*'],
+      ],
+    });
+    expect([serviceGrant.Action].flat()).not.toContain('kms:DescribeKey');
+    const describe = key.Properties.KeyPolicy.Statement.find(
+      (s: { Principal?: { Service?: string }; Action: string | string[] }) =>
+        s.Principal?.Service === 'logs.us-east-1.amazonaws.com' &&
+        [s.Action].flat().includes('kms:DescribeKey'),
+    );
+    expect(describe.Condition).toBeUndefined();
+    expect(describe.Resource).toBe('*');
+    for (const [, group] of entries('AWS::Logs::LogGroup')) {
+      expect(group.Properties.KmsKeyId).toEqual({ 'Fn::GetAtt': [keyId, 'Arn'] });
+    }
+    expect(JSON.stringify(json)).not.toContain(':log-group/');
+    expect(JSON.stringify(statements('HarnessRole'))).toContain(':log-stream:*');
+    const discovery = statements('HarnessRole').find((s: { Action: string | string[] }) =>
+      [s.Action].flat().includes('logs:DescribeLogGroups'),
+    );
+    expect(discovery.Resource).toBe('*');
+    expect(discovery.Condition.StringEquals['aws:RequestedRegion']).toBe('us-east-1');
+  });
+  it('grants both required invocation actions on the exact managed harness', () => {
+    const [harnessId] = entries('AWS::BedrockAgentCore::Harness')[0];
+    const invoke = statements('InvestigatorServiceRole').find((s: { Action: string | string[] }) =>
+      [s.Action].flat().includes('bedrock-agentcore:InvokeHarness'),
+    );
+    expect(invoke.Action).toEqual([
+      'bedrock-agentcore:InvokeHarness',
+      'bedrock-agentcore:InvokeAgentRuntime',
+    ]);
+    expect(invoke.Resource).toEqual({ 'Fn::GetAtt': [harnessId, 'Arn'] });
+  });
+  it('authorizes alias metadata on its function while restricting invocation and mutation', () => {
+    const [functionId] = entries('AWS::Lambda::Function').find(
+      ([, fn]) => fn.Properties.FunctionName === 'revertguard-checkout-dev',
+    )!;
+    const functionArn = { 'Fn::GetAtt': [functionId, 'Arn'] };
+    for (const role of [
+      'ApiServiceRole',
+      'InvestigatorServiceRole',
+      'ExecutorServiceRole',
+      'ReadToolsServiceRole',
+    ]) {
+      const grants = statements(role);
+      const reads = grants.filter((s: { Action: string | string[] }) =>
+        [s.Action].flat().includes('lambda:GetAlias'),
+      );
+      expect(reads).toHaveLength(1);
+      expect(reads[0].Resource).toEqual(functionArn);
+      const invokes = grants.filter((s: { Action: string | string[] }) =>
+        [s.Action].flat().includes('lambda:InvokeFunction'),
+      );
+      expect(invokes.length).toBeGreaterThan(0);
+      for (const grant of invokes) {
+        expect([grant.Resource].flat()).not.toContainEqual(functionArn);
+        expect(JSON.stringify(grant.Resource)).not.toContain('*');
+      }
+      const changes = grants.filter((s: { Action: string | string[] }) =>
+        [s.Action].flat().includes('lambda:UpdateAlias'),
+      );
+      expect(changes).toHaveLength(role === 'ExecutorServiceRole' ? 1 : 0);
+      if (changes.length) {
+        expect(changes[0].Resource).toEqual(functionArn);
+      }
+    }
+  });
+  it('adds a $40 budget and includes no deploy-time account credentials', () => {
+    template.hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: Match.objectLike({ BudgetLimit: { Amount: 40, Unit: 'USD' } }),
+    });
+    expect(JSON.stringify(json)).not.toContain('AWS_SECRET_ACCESS_KEY');
+    expect(JSON.stringify(json)).not.toContain('AWS_ACCESS_KEY_ID');
+  });
+});

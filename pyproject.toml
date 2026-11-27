@@ -1,0 +1,39 @@
+[project]
+name = "revertguard"
+version = "0.1.0"
+description = "Local-first incident investigation and approval-bound recovery simulator"
+requires-python = ">=3.14,<3.15"
+dependencies = ["fastapi>=0.121,<1", "pydantic>=2.12,<3", "uvicorn>=0.38,<1"]
+
+[project.optional-dependencies]
+cloud = ["boto3[crt]>=1.42,<2", "mangum>=0.21,<1"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "httpx>=0.28,<1",
+    "ruff>=0.14,<1",
+    "pip-audit>=2.10.1",
+    "moto[dynamodb,sqs,s3]>=5.1,<6",
+    "pytest-cov>=7,<8",
+    "pyyaml>=6,<7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend/revertguard"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+markers = ["characterization: recorded public behavior of the local simulator"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

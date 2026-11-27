@@ -1,0 +1,140 @@
+{
+  "reviewed_at": "2026-11-27",
+  "repositories": [
+    {
+      "repo": "awslabs/agentcore-samples",
+      "readme_blob_sha": "03397f94605df6f75f90b14e7761614b363fda49",
+      "license": "Apache-2.0",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "aws-samples/sample-multi-tenant-ai-governance-bedrock-agentcore",
+      "readme_blob_sha": "88e5c40c25cf228d1d5d197c8502f9aa565b8ce2",
+      "license": "MIT-0",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "morganwilliscloud/ai-agent-guardrails",
+      "readme_blob_sha": "14ffe1bd41b602496ff298258cab05c8a8f48ec3",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "swaralichine/aws-support-agent-agentcore",
+      "readme_blob_sha": "9317afe9eb169965306226c039c7f5258113eeb1",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "swaralichine/aws-genai-cloud-security-auditor",
+      "readme_blob_sha": "449bc088b474216e14a218267ff41f019d574873",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "swaralichine/aws-ai-incident-response-agent",
+      "readme_blob_sha": "1bee76f2b3f66ae33ddb864935baa592b795a862",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "swaralichine/aws-genai-support-copilot",
+      "readme_blob_sha": "dce268aedb6376fe2a918af8bc11e246d58dd1cd",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "swaralichine/aws-company-policy-rag-assistant",
+      "readme_blob_sha": "9b8586b23869b39fdad951eb3d9f4038eb60e678",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "AashimaYuthika/bedrock-guardrails-tool-loop",
+      "readme_blob_sha": "ad7eba08b13264271d335e7d73967fc269559780",
+      "license": "MIT",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "AashimaYuthika/bedrock-converse-tool-use-starter",
+      "readme_blob_sha": "ac6f36a9f91301f0b07af587fc96352c21df190f",
+      "license": "GPL-3.0",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "AashimaYuthika/bedrock-titan-embeddings-semantic-search",
+      "readme_blob_sha": "2c6b0f90cb51803e4e2c85bd976d40d6a86752ee",
+      "license": "MIT",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "AashimaYuthika/bedrock-prompt-management-python",
+      "readme_blob_sha": "dd92e47b8fe69fbe8e184379d28f3663fab52026",
+      "license": "MIT",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "AashimaYuthika/bedrock-data-automation-pdf-quickstart",
+      "readme_blob_sha": "57511d0009845bd3e825a5e99e42eba1eb47fcf4",
+      "license": "MIT",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "aws-samples/sample-multi-agent-customer-service-for-bedrock",
+      "readme_blob_sha": "249a728cf9251def9b7399ffa7a5fcaa5dd3da7c",
+      "license": "MIT-0",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    },
+    {
+      "repo": "catchmeraman/LLMOps-Pipeline-AgentCore",
+      "readme_blob_sha": "e862a0599ae69389291b8cb7881a90cbe8002533",
+      "license": "UNVERIFIED",
+      "default_branch": "main",
+      "reviewed_at": "2026-11-27",
+      "scope": "README review; selected relevant source files reviewed separately",
+      "code_copied": false
+    }
+  ]
+}

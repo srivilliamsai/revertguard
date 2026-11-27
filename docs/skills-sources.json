@@ -1,0 +1,45 @@
+{
+  "ecc": {
+    "repo": "affaan-m/ECC",
+    "ref": "4adeee6732a12d1540f49a4d50a38ce8c97f9a53",
+    "version": "2.2.3",
+    "scope": "project development plugin"
+  },
+  "project_skills": [
+    {
+      "repo": "aws/agent-toolkit-for-aws",
+      "ref": "947a491774eed33d2a117bbecea50debc6ac1a20",
+      "path": "skills/core-skills/amazon-bedrock"
+    },
+    {
+      "repo": "aws/agent-toolkit-for-aws",
+      "ref": "947a491774eed33d2a117bbecea50debc6ac1a20",
+      "path": "skills/core-skills/aws-cdk"
+    },
+    {
+      "repo": "aws/agent-toolkit-for-aws",
+      "ref": "947a491774eed33d2a117bbecea50debc6ac1a20",
+      "path": "skills/core-skills/aws-iam"
+    },
+    {
+      "repo": "aws/agent-toolkit-for-aws",
+      "ref": "947a491774eed33d2a117bbecea50debc6ac1a20",
+      "path": "skills/core-skills/aws-serverless"
+    },
+    {
+      "repo": "aws/agent-toolkit-for-aws",
+      "ref": "947a491774eed33d2a117bbecea50debc6ac1a20",
+      "path": "skills/core-skills/aws-billing-and-cost-management"
+    },
+    {
+      "repo": "anthropics/skills",
+      "ref": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "path": "skills/frontend-design"
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "ref": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "path": "skills/react-best-practices"
+    }
+  ]
+}

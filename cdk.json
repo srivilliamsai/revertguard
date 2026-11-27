@@ -1,0 +1,7 @@
+{
+  "app": "node --import tsx infra/app.ts",
+  "context": {
+    "@aws-cdk/aws-lambda:useCdkManagedLogGroup": false,
+    "@aws-cdk/core:checkSecretUsage": true
+  }
+}

@@ -1,0 +1,591 @@
+from unittest.mock import Mock
+
+import pytest
+from revertguard.cloud.api import CloudIncidentCreate
+from revertguard.cloud.contracts import proposal_hash
+from revertguard.cloud.service import CloudRecoveryService
+from revertguard.models import (
+    DecisionCreate,
+    Deployment,
+    DomainError,
+    Evidence,
+    Proposal,
+    Recommendation,
+)
+
+from .test_boundaries import settings
+
+
+@pytest.fixture
+def recovery(aws_store):
+    clock = [1000.0]
+    deployment = Deployment(
+        function_name="revertguard-checkout-dev",
+        current_version="2",
+        healthy_version="1",
+        revision="revision-2",
+    )
+    target = Mock()
+    target.snapshot.side_effect = lambda: deployment.model_copy()
+    target.alias.side_effect = lambda: {
+        "FunctionVersion": deployment.current_version,
+        "RevisionId": deployment.revision,
+    }
+    target.checks.side_effect = lambda qualifier: [
+        {
+            "name": name,
+            "passed": qualifier == "1" or deployment.current_version == "1",
+            "version": "1",
+        }
+        for name in ("checkout", "pricing", "contract")
+    ]
+    target.evidence.return_value = [
+        Evidence(id=i, title=i, source="AWS", content="bounded evidence")
+        for i in ("deployment", "errors", "runbook")
+    ]
+
+    def rollback(proposal):
+        deployment.current_version = proposal.target_version
+        deployment.revision = "revision-3"
+        deployment.health = "healthy"
+        return target.alias()
+
+    target.rollback.side_effect = rollback
+    investigator = Mock()
+    investigator.usage = {"inputTokens": 10, "outputTokens": 20}
+    investigator.recommend.return_value = Recommendation(
+        action="rollback",
+        target_version="1",
+        summary="A development regression was found.",
+        evidence_ids=["deployment", "errors", "runbook"],
+    )
+    service = CloudRecoveryService(
+        settings(),
+        aws_store,
+        target,
+        Mock(),
+        investigator,
+        lambda: clock[0],
+        request_guardrails=Mock(),
+    )
+    return service, target, clock, deployment
+
+
+def investigated(service, owner="alice"):
+    item = service.create_incident(
+        CloudIncidentCreate(description="Checkout fails after deployment"), owner
+    )
+    service.investigate(item.id)
+    return service.get_incident(item.id, owner)
+
+
+def approve(service, incident):
+    return service.decide(
+        incident.id,
+        incident.owner,
+        DecisionCreate(decision="approve", action_hash=incident.proposal.action_hash),
+        "unique-decision-key",
+    )
+
+
+def test_approval_executes_once_and_verifies_aws_checks(recovery):
+    service, target, _, _ = recovery
+    incident = investigated(service)
+    assert incident.status == "awaiting_approval"
+    target.rollback.assert_not_called()
+    approve(service, incident)
+    service.execute(incident.id)
+    service.execute(incident.id)
+    assert service.get_incident(incident.id, incident.owner).status == "verified"
+    assert target.rollback.call_count == 1
+
+
+def test_wrong_owner_never_reads_or_decides_an_incident(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    for operation in [
+        lambda: service.get_incident(item.id, "bob"),
+        lambda: service.decide(
+            item.id,
+            "bob",
+            DecisionCreate(decision="approve", action_hash=item.proposal.action_hash),
+            "unique-decision-key",
+        ),
+    ]:
+        with pytest.raises(DomainError) as error:
+            operation()
+        assert error.value.status == 404
+    target.rollback.assert_not_called()
+
+
+def test_stale_revision_and_forged_hash_cannot_create_execution_job(recovery):
+    service, target, _, deployment = recovery
+    item = investigated(service)
+    with pytest.raises(DomainError):
+        service.decide(
+            item.id,
+            item.owner,
+            DecisionCreate(decision="approve", action_hash="0" * 64),
+            "unique-decision-key",
+        )
+    deployment.revision = "a-new-deployment"
+    with pytest.raises(DomainError):
+        approve(service, item)
+    assert service.store.get(f"JOB#execute#{item.id}") is None
+    target.rollback.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["decision", "execution"])
+def test_production_alias_is_rejected_even_with_consistent_action_hashes(recovery, phase):
+    service, target, _, _ = recovery
+    incident = investigated(service)
+    if phase == "execution":
+        approve(service, incident)
+    record = service.load(incident.id, incident.owner)
+    record["proposal"]["alias"] = "prod"
+    record["proposal"]["action_hash"] = proposal_hash(Proposal.model_validate(record["proposal"]))
+    service.save(record)
+    if phase == "execution":
+        key = f"DECISION#{incident.proposal.id}"
+        decision = service.store.get(key)
+        decision["action_hash"] = record["proposal"]["action_hash"]
+        service.store.transact([service.store.put_op(key, decision, decision["version"])])
+        service.execute(incident.id)
+        assert service.get_incident(incident.id, incident.owner).status == "blocked"
+    else:
+        changed = service.get_incident(incident.id, incident.owner)
+        with pytest.raises(DomainError) as error:
+            approve(service, changed)
+        assert error.value.code == "stale_deployment"
+        assert service.store.get(f"JOB#execute#{incident.id}") is None
+    target.rollback.assert_not_called()
+
+
+def completed_write_with_stale_health(recovery):
+    service, target, clock, _ = recovery
+    incident = investigated(service)
+    approve(service, incident)
+    settled_checks = target.checks.side_effect
+    target.checks.side_effect = lambda qualifier: (
+        settled_checks(qualifier)
+        if qualifier == "1"
+        else [
+            {"name": name, "passed": False, "version": "2"}
+            for name in ("checkout", "pricing", "contract")
+        ]
+    )
+    service.execute(incident.id)
+    assert service.load(incident.id)["status"] == "needs_review"
+    assert target.rollback.call_count == 1
+    target.rollback.reset_mock()
+    target.checks.reset_mock()
+    target.checks.side_effect = settled_checks
+    return service, target, clock, incident
+
+
+def test_authenticated_read_reconciles_settled_write_without_reusing_approval(recovery):
+    service, target, clock, incident = completed_write_with_stale_health(recovery)
+    clock[0] += 600  # Approval expiry prevents dispatch, not read-only outcome checks.
+    result = service.get_incident(incident.id, incident.owner)
+    assert result.status == "verified"
+    assert result.execution.verified and result.execution.checks_passed == 3
+    assert service.load(incident.id)["initial_execution"]["checks_passed"] == 0
+    assert service.store.get(f"DECISION#{incident.proposal.id}")["consumed"] is True
+    target.rollback.assert_not_called()
+    target.checks.assert_called_once_with("dev")
+    count = len(result.events)
+    assert len(service.get_incident(incident.id, incident.owner).events) == count
+    assert target.checks.call_count == 1
+    service.investigator.recommend.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["owner", "hash", "consumed", "decision", "incident_id"])
+def test_reconciliation_rejects_unbound_or_unconsumed_decisions(recovery, change):
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    key = f"DECISION#{incident.proposal.id}"
+    decision = service.store.get(key)
+    field, value = {
+        "owner": ("owner", "bob"),
+        "hash": ("action_hash", "0" * 64),
+        "consumed": ("consumed", False),
+        "decision": ("decision", "reject"),
+        "incident_id": ("incident_id", "another-incident"),
+    }[change]
+    decision[field] = value
+    service.store.transact([service.store.put_op(key, decision, decision["version"])])
+    assert service.get_incident(incident.id, incident.owner).status == "needs_review"
+    target.checks.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("alias", "prod"),
+        ("function_name", "checkout-prod"),
+        ("region", "eu-west-1"),
+        ("evidence_ids", ["deployment", "errors"]),
+    ],
+)
+def test_reconciliation_rejects_changed_scope_even_with_matching_hashes(recovery, field, value):
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    record = service.load(incident.id, incident.owner)
+    record["proposal"][field] = value
+    record["proposal"]["action_hash"] = proposal_hash(Proposal.model_validate(record["proposal"]))
+    service.save(record)
+    key = f"DECISION#{incident.proposal.id}"
+    decision = service.store.get(key)
+    decision["action_hash"] = record["proposal"]["action_hash"]
+    service.store.transact([service.store.put_op(key, decision, decision["version"])])
+    assert service.get_incident(incident.id, incident.owner).status == "needs_review"
+    target.checks.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+def test_reconciliation_never_exposes_another_owners_incident(recovery):
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    with pytest.raises(DomainError) as error:
+        service.get_incident(incident.id, "bob")
+    assert error.value.status == 404
+    target.checks.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure", ["stale_version", "business_failure", "revision_change", "outage"]
+)
+def test_reconciliation_requires_three_fresh_checks_and_stable_revision(recovery, failure):
+    from botocore.exceptions import BotoCoreError
+
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    if failure == "outage":
+        target.checks.side_effect = BotoCoreError()
+    elif failure == "revision_change":
+        target.alias.side_effect = [
+            {"FunctionVersion": "1", "RevisionId": "revision-3"},
+            {"FunctionVersion": "1", "RevisionId": "revision-4"},
+        ]
+    else:
+        target.checks.side_effect = None
+        target.checks.return_value = [
+            {
+                "name": name,
+                "passed": failure != "business_failure",
+                "version": "2" if failure == "stale_version" else "1",
+            }
+            for name in ("checkout", "pricing", "contract")
+        ]
+    assert service.get_incident(incident.id, incident.owner).status == "needs_review"
+    target.rollback.assert_not_called()
+
+
+def test_expired_approval_cannot_execute_and_lock_is_released(recovery):
+    service, target, clock, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    clock[0] += 301
+    service.execute(item.id)
+    assert service.get_incident(item.id, item.owner).status == "expired"
+    target.rollback.assert_not_called()
+    assert "Item" not in service.store.client.get_item(
+        TableName=service.store.table_name, Key=service.store.encode({"pk": "LOCK#checkout-dev"})
+    )
+
+
+def test_duplicate_decision_is_idempotent_and_second_key_is_rejected(recovery):
+    service, _, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    assert approve(service, item).status == "executing"
+    with pytest.raises(DomainError) as error:
+        service.decide(
+            item.id,
+            item.owner,
+            DecisionCreate(decision="approve", action_hash=item.proposal.action_hash),
+            "a-different-decision-key",
+        )
+    assert error.value.code == "approval_used"
+
+
+def test_ambiguous_alias_write_is_never_retried_and_retains_target_lock(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    target.rollback.side_effect = TimeoutError("response lost")
+    service.execute(item.id)
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+    assert service.get_incident(item.id, item.owner).status == "needs_review"
+    assert "Item" in service.store.client.get_item(
+        TableName=service.store.table_name, Key=service.store.encode({"pk": "LOCK#checkout-dev"})
+    )
+    second = investigated(service)
+    with pytest.raises(DomainError):
+        approve(service, second)
+
+
+def test_revision_is_checked_again_after_approval(recovery):
+    service, target, _, deployment = recovery
+    item = investigated(service)
+    approve(service, item)
+    deployment.revision = "changed-after-approval"
+    service.execute(item.id)
+    assert service.get_incident(item.id, item.owner).status == "blocked"
+    target.rollback.assert_not_called()
+
+
+def test_forged_queue_message_without_approval_does_nothing(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    service.execute(item.id)
+    target.rollback.assert_not_called()
+
+
+def test_duplicate_investigation_does_not_repeat_model_usage(recovery):
+    service, _, _, _ = recovery
+    item = investigated(service)
+    service.investigate(item.id)
+    assert service.investigator.recommend.call_count == 1
+
+
+def test_guardrails_outage_and_injected_tool_results_fail_closed(recovery):
+    service, target, _, _ = recovery
+    service.guardrails.check.side_effect = DomainError(
+        503, "screening_unavailable", "Screening unavailable"
+    )
+    item = investigated(service)
+    assert item.status == "failed"
+    service.investigator.recommend.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+def test_request_policy_screens_only_the_user_request_before_evidence_or_model(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    assert item.status == "awaiting_approval"
+    service.request_guardrails.check.assert_called_once_with("Checkout fails after deployment")
+    screened = [call.args[0] for call in service.guardrails.check.call_args_list]
+    assert screened[:3] == ["bounded evidence"] * 3
+    assert len(screened) == 4  # Evidence and final recommendation remain screened.
+    target.rollback.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "code,status", [("content_blocked", "blocked"), ("screening_unavailable", "failed")]
+)
+def test_request_policy_denial_or_outage_stops_before_evidence_and_model(recovery, code, status):
+    service, target, _, _ = recovery
+    service.request_guardrails.check.side_effect = DomainError(422, code, "Request policy stopped")
+    item = investigated(service)
+    assert item.status == status
+    target.snapshot.assert_not_called()
+    service.investigator.recommend.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["no_action", "manual_review"])
+def test_non_recovery_recommendations_have_no_approval(action, recovery):
+    service, target, _, _ = recovery
+    service.investigator.recommend.return_value = Recommendation(
+        action=action, summary="Review evidence", evidence_ids=[]
+    )
+    item = investigated(service)
+    assert item.proposal is None
+    assert item.status == ("no_action" if action == "no_action" else "needs_review")
+    target.rollback.assert_not_called()
+
+
+def test_owner_filter_precedes_history_limit_and_stats_count_all(recovery):
+    service, _, _, _ = recovery
+    for i in range(105):
+        service.store.put_new(
+            f"INC#a{i}",
+            {
+                "id": f"a{i}",
+                "owner": "alice",
+                "description": "A recorded incident",
+                "scenario": "regression",
+                "status": "no_action",
+                "created_at": f"2026-11-22T{i:03}",
+                "updated_at": "2026-11-22",
+            },
+        )
+    assert len(service.list_incidents("alice")) == 100
+    assert service.stats("alice")["investigations"] == 105
+    assert service.list_incidents("bob") == []
+
+
+def test_approval_already_expired_at_submission_is_rejected(recovery):
+    service, target, clock, _ = recovery
+    item = investigated(service)
+    clock[0] += 301
+    with pytest.raises(DomainError) as error:
+        approve(service, item)
+    assert error.value.status == 410
+    target.rollback.assert_not_called()
+
+
+def test_approval_expiring_during_control_checks_cannot_dispatch_an_alias_write(recovery):
+    service, target, clock, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+
+    def delayed_checks(_qualifier):
+        clock[0] = item.proposal.expires_at + 1
+        return [
+            {"name": name, "passed": True, "version": "1"}
+            for name in ("checkout", "pricing", "contract")
+        ]
+
+    target.checks.side_effect = delayed_checks
+    service.execute(item.id)
+    assert service.get_incident(item.id, item.owner).status == "expired"
+    target.rollback.assert_not_called()
+
+
+def test_uncertain_completed_write_is_reconciled_without_dispatching_again(recovery):
+    service, target, clock, deployment = recovery
+    item = investigated(service)
+    approve(service, item)
+
+    def committed_but_response_lost(proposal):
+        deployment.current_version = proposal.target_version
+        deployment.revision = "revision-after-unknown-write"
+        deployment.health = "healthy"
+        raise TimeoutError("AWS response was not received")
+
+    target.rollback.side_effect = committed_but_response_lost
+    service.execute(item.id)
+    assert service.load(item.id)["status"] == "needs_review"
+    clock[0] = item.proposal.expires_at + 600
+    assert service.get_incident(item.id, item.owner).status == "verified"
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+    record = service.load(item.id)
+    assert record["initial_execution"]["checks_passed"] == 0
+    assert "uncertain" in record["initial_execution"]["message"]
+
+
+@pytest.mark.parametrize("checks", [[], [{"name": "checkout", "passed": True, "version": "1"}]])
+def test_incomplete_control_checks_never_create_approval(recovery, checks):
+    service, target, _, _ = recovery
+    target.checks.side_effect = None
+    target.checks.return_value = checks
+    item = investigated(service)
+    assert item.status == "failed"
+    assert item.proposal is None
+    target.rollback.assert_not_called()
+
+
+def test_verification_exception_after_write_keeps_the_target_locked(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    original = target.rollback.side_effect
+
+    def update_then_lose_verification(proposal):
+        response = original(proposal)
+        target.alias.side_effect = TimeoutError("Verification response lost")
+        return response
+
+    target.rollback.side_effect = update_then_lose_verification
+    service.execute(item.id)
+    assert service.load(item.id)["status"] == "needs_review"
+    assert "Item" in service.store.client.get_item(
+        TableName=service.store.table_name, Key=service.store.encode({"pk": "LOCK#checkout-dev"})
+    )
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "code,status",
+    [("PreconditionFailedException", "blocked"), ("ServiceException", "needs_review")],
+)
+def test_aws_rejection_and_uncertain_error_are_not_retried(code, status, recovery):
+    from botocore.exceptions import ClientError
+
+    service, target, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    target.rollback.side_effect = ClientError(
+        {"Error": {"Code": code, "Message": "test"}}, "UpdateAlias"
+    )
+    service.execute(item.id)
+    assert service.load(item.id)["status"] == status
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+
+
+def test_gateway_event_routes_preserve_cloud_workflow_and_ownership(recovery):
+    import json
+    import time
+    from types import SimpleNamespace
+
+    from mangum import Mangum
+    from revertguard.cloud.api import create_cloud_app
+
+    service, target, _, _ = recovery
+    handler = Mangum(create_cloud_app(service.settings, service=service), lifespan="off")
+
+    def call(method, path, body=None, owner="alice", extra_headers=None):
+        event = {
+            "version": "2.0",
+            "routeKey": "ANY /api/{proxy+}",
+            "rawPath": path,
+            "rawQueryString": "",
+            "headers": {
+                "host": "api.test",
+                "content-type": "application/json",
+                **(extra_headers or {}),
+            },
+            "requestContext": {
+                "stage": "$default",
+                "requestId": "test-request",
+                "http": {"method": method, "path": path, "sourceIp": "127.0.0.1"},
+                "authorizer": {
+                    "jwt": {
+                        "claims": {
+                            "sub": owner,
+                            "iss": service.settings.issuer,
+                            "client_id": service.settings.client_id,
+                            "token_use": "access",
+                            "exp": time.time() + 3600,
+                            "cognito:groups": "operators",
+                        }
+                    }
+                },
+            },
+            "body": json.dumps(body) if body is not None else None,
+            "isBase64Encoded": False,
+        }
+        response = handler(event, SimpleNamespace(aws_request_id="test"))
+        return response["statusCode"], json.loads(response["body"])
+
+    assert call("GET", "/api/session")[1]["mode"] == "cloud"
+    assert call("GET", "/api/health")[1]["mode"] == "cloud"
+    assert call("GET", "/api/targets")[0] == 200
+    assert (
+        call("POST", "/api/incidents", {"description": "A new error", "scenario": "healthy"})[0]
+        == 422
+    )
+    status, item = call(
+        "POST", "/api/incidents", {"description": "Checkout failed after deployment"}
+    )
+    assert status == 202
+    service.investigate(item["id"])
+    assert call("GET", f"/api/incidents/{item['id']}", owner="bob")[0] == 404
+    assert call("GET", "/api/incidents")[1][0]["id"] == item["id"]
+    assert call("GET", "/api/stats")[1]["investigations"] == 1
+    assert call("GET", f"/api/incidents/{item['id']}/events")[1]
+    item = call("GET", f"/api/incidents/{item['id']}")[1]
+    status, _ = call(
+        "POST",
+        f"/api/incidents/{item['id']}/decision",
+        {"decision": "approve", "action_hash": item["proposal"]["action_hash"]},
+        extra_headers={"idempotency-key": "unique-decision-key"},
+    )
+    assert status == 200
+    service.execute(item["id"])
+    assert call("GET", f"/api/incidents/{item['id']}")[1]["status"] == "verified"
+    assert target.rollback.call_count == 1

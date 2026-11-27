@@ -1,0 +1,92 @@
+{
+  "schema": "revertguard-connection/1",
+  "project": {
+    "id": "payments-dev",
+    "name": "Payments",
+    "account_id": "123456789012",
+    "region": "us-east-1",
+    "environment": "development",
+    "connection": {
+      "kind": "ecs",
+      "cluster": "development",
+      "service": "payments-dev",
+      "deployment_mode": "coordinated"
+    },
+    "log_group": "/development/payments",
+    "health_checks": [
+      {
+        "name": "health",
+        "transport": "https",
+        "payload": {},
+        "expected": {
+          "healthy": true
+        },
+        "url": "https://payments.example.com/health"
+      },
+      {
+        "name": "business",
+        "transport": "https",
+        "payload": {},
+        "expected": {
+          "healthy": true
+        },
+        "url": "https://payments.example.com/business"
+      },
+      {
+        "name": "contract",
+        "transport": "https",
+        "payload": {},
+        "expected": {
+          "healthy": true
+        },
+        "url": "https://payments.example.com/contract"
+      }
+    ],
+    "event_sources": [
+      {
+        "kind": "cloudwatch",
+        "name": "payments-errors"
+      },
+      {
+        "kind": "codepipeline",
+        "name": "payments-dev"
+      }
+    ],
+    "owner": "11111111-2222-3333-4444-555555555555",
+    "revision": 1,
+    "created_at": "2026-11-26T00:00:00+00:00",
+    "updated_at": "2026-11-26T00:00:00+00:00",
+    "mode": "cloud",
+    "status": "pending_review",
+    "healthy_release_id": null,
+    "readiness": []
+  },
+  "releases": [
+    {
+      "label": "Stable",
+      "version": "arn:aws:ecs:us-east-1:123456789012:task-definition/payments:8",
+      "artifact": {
+        "health_version": "v8",
+        "task_role_arn": "arn:aws:iam::123456789012:role/payments-dev-task",
+        "execution_role_arn": "arn:aws:iam::123456789012:role/payments-dev-execution"
+      },
+      "id": "88888888888888888888888888888888",
+      "project_id": "payments-dev",
+      "project_key": "8370076ab10094b8c548d154f5cf0da5",
+      "owner": "11111111-2222-3333-4444-555555555555",
+      "created_at": "2026-11-26T00:00:00+00:00",
+      "verified_at": null,
+      "verification": "unverified",
+      "checks": []
+    }
+  ],
+  "read_policy": {
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": "*",
+        "Resource": "*"
+      }
+    ]
+  }
+}

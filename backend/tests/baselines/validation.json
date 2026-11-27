@@ -1,0 +1,90 @@
+{
+  "blank_description": {
+    "status": 422,
+    "body": {
+      "detail": [
+        {
+          "type": "string_too_short",
+          "loc": [
+            "body",
+            "description"
+          ],
+          "msg": "String should have at least 5 characters",
+          "input": "     ",
+          "ctx": {
+            "min_length": 5
+          }
+        }
+      ]
+    }
+  },
+  "unknown_field": {
+    "status": 422,
+    "body": {
+      "detail": [
+        {
+          "type": "extra_forbidden",
+          "loc": [
+            "body",
+            "model_id"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "input": "caller-override"
+        }
+      ]
+    }
+  },
+  "wrong_target": {
+    "status": 403,
+    "body": {
+      "code": "target_denied",
+      "detail": "Only checkout-dev is an approved target."
+    }
+  },
+  "unknown_scenario": {
+    "status": 422,
+    "body": {
+      "detail": [
+        {
+          "type": "enum",
+          "loc": [
+            "body",
+            "scenario"
+          ],
+          "msg": "Input should be 'regression', 'injection', 'healthy' or 'dependency'",
+          "input": "unrecognized",
+          "ctx": {
+            "expected": "'regression', 'injection', 'healthy' or 'dependency'"
+          }
+        }
+      ]
+    }
+  },
+  "targets": {
+    "status": 200,
+    "body": [
+      {
+        "target_id": "checkout-dev",
+        "name": "Checkout API",
+        "function_name": "revertguard-checkout",
+        "alias": "dev",
+        "region": "us-east-1",
+        "environment": "development",
+        "current_version": "13",
+        "healthy_version": "12",
+        "revision": "00000001000040008000000000000000",
+        "health": "failing",
+        "scenario": "regression"
+      }
+    ]
+  },
+  "stats": {
+    "status": 200,
+    "body": {
+      "investigations": 0,
+      "pending_approvals": 0,
+      "verified_recoveries": 0,
+      "blocked": 0
+    }
+  }
+}

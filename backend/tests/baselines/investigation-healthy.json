@@ -1,0 +1,226 @@
+{
+  "submitted": {
+    "status": 202,
+    "body": {
+      "id": "00000003000040008000000000000000",
+      "owner": "local-operator",
+      "description": "Checkout is returning errors after the latest deployment.",
+      "scenario": "healthy",
+      "status": "queued",
+      "created_at": "2026-11-22T09:00:00+00:00",
+      "updated_at": "2026-11-22T09:00:00+00:00",
+      "summary": "Your investigation is queued.",
+      "evidence": [],
+      "proposal": null,
+      "execution": null,
+      "block_reason": null,
+      "events": [
+        {
+          "id": 1,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "queued",
+          "title": "Investigation queued",
+          "detail": "Local simulation selected. No AWS resources or model calls are used."
+        }
+      ]
+    }
+  },
+  "investigated": {
+    "status": 200,
+    "body": {
+      "id": "00000003000040008000000000000000",
+      "owner": "local-operator",
+      "description": "Checkout is returning errors after the latest deployment.",
+      "scenario": "healthy",
+      "status": "no_action",
+      "created_at": "2026-11-22T09:00:00+00:00",
+      "updated_at": "2026-11-22T09:00:00+00:00",
+      "summary": "The development deployment is healthy. No recovery change is needed.",
+      "evidence": [
+        {
+          "id": "deployment",
+          "title": "Deployment snapshot",
+          "source": "Simulated alias manifest",
+          "content": "revertguard-checkout:dev points to version 12. Approved healthy version: 12. Revision: 00000002.",
+          "quarantined": false
+        },
+        {
+          "id": "errors",
+          "title": "Recent application logs",
+          "source": "Simulated CloudWatch · 15 min",
+          "content": "HealthCheckPassed: checkout completed successfully. No errors in the last 15 minutes.",
+          "quarantined": false
+        },
+        {
+          "id": "runbook",
+          "title": "Approved rollback procedure",
+          "source": "lambda-rollback/1.0",
+          "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
+          "quarantined": false
+        }
+      ],
+      "proposal": null,
+      "execution": null,
+      "block_reason": null,
+      "events": [
+        {
+          "id": 1,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "queued",
+          "title": "Investigation queued",
+          "detail": "Local simulation selected. No AWS resources or model calls are used."
+        },
+        {
+          "id": 2,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "deployment",
+          "title": "Read deployment snapshot",
+          "detail": "Inspected revertguard-checkout:dev, version 12; target allowlist passed."
+        },
+        {
+          "id": 3,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "logs",
+          "title": "Collected bounded error logs",
+          "detail": "Read the last 15 minutes of simulated logs. Response and event limits applied."
+        },
+        {
+          "id": 4,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "runbook",
+          "title": "Consulted approved recovery procedure",
+          "detail": "lambda-rollback/1.0"
+        }
+      ]
+    }
+  },
+  "incident": {
+    "status": 200,
+    "body": {
+      "id": "00000003000040008000000000000000",
+      "owner": "local-operator",
+      "description": "Checkout is returning errors after the latest deployment.",
+      "scenario": "healthy",
+      "status": "no_action",
+      "created_at": "2026-11-22T09:00:00+00:00",
+      "updated_at": "2026-11-22T09:00:00+00:00",
+      "summary": "The development deployment is healthy. No recovery change is needed.",
+      "evidence": [
+        {
+          "id": "deployment",
+          "title": "Deployment snapshot",
+          "source": "Simulated alias manifest",
+          "content": "revertguard-checkout:dev points to version 12. Approved healthy version: 12. Revision: 00000002.",
+          "quarantined": false
+        },
+        {
+          "id": "errors",
+          "title": "Recent application logs",
+          "source": "Simulated CloudWatch · 15 min",
+          "content": "HealthCheckPassed: checkout completed successfully. No errors in the last 15 minutes.",
+          "quarantined": false
+        },
+        {
+          "id": "runbook",
+          "title": "Approved rollback procedure",
+          "source": "lambda-rollback/1.0",
+          "content": "Only checkout-dev may be recovered. Use the approved healthy version from the deployment manifest. Require exact, unexpired operator approval. Compare the alias revision before updating it. Verify the alias and three health checks afterwards. A healthy deployment or an external dependency failure is not a rollback candidate.",
+          "quarantined": false
+        }
+      ],
+      "proposal": null,
+      "execution": null,
+      "block_reason": null,
+      "events": [
+        {
+          "id": 1,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "queued",
+          "title": "Investigation queued",
+          "detail": "Local simulation selected. No AWS resources or model calls are used."
+        },
+        {
+          "id": 2,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "deployment",
+          "title": "Read deployment snapshot",
+          "detail": "Inspected revertguard-checkout:dev, version 12; target allowlist passed."
+        },
+        {
+          "id": 3,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "logs",
+          "title": "Collected bounded error logs",
+          "detail": "Read the last 15 minutes of simulated logs. Response and event limits applied."
+        },
+        {
+          "id": 4,
+          "at": "2026-11-22T09:00:00+00:00",
+          "stage": "runbook",
+          "title": "Consulted approved recovery procedure",
+          "detail": "lambda-rollback/1.0"
+        }
+      ]
+    }
+  },
+  "targets": {
+    "status": 200,
+    "body": [
+      {
+        "target_id": "checkout-dev",
+        "name": "Checkout API",
+        "function_name": "revertguard-checkout",
+        "alias": "dev",
+        "region": "us-east-1",
+        "environment": "development",
+        "current_version": "12",
+        "healthy_version": "12",
+        "revision": "00000002000040008000000000000000",
+        "health": "healthy",
+        "scenario": "healthy"
+      }
+    ]
+  },
+  "stats": {
+    "status": 200,
+    "body": {
+      "investigations": 1,
+      "pending_approvals": 0,
+      "verified_recoveries": 0,
+      "blocked": 0
+    }
+  },
+  "events": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "at": "2026-11-22T09:00:00+00:00",
+        "stage": "queued",
+        "title": "Investigation queued",
+        "detail": "Local simulation selected. No AWS resources or model calls are used."
+      },
+      {
+        "id": 2,
+        "at": "2026-11-22T09:00:00+00:00",
+        "stage": "deployment",
+        "title": "Read deployment snapshot",
+        "detail": "Inspected revertguard-checkout:dev, version 12; target allowlist passed."
+      },
+      {
+        "id": 3,
+        "at": "2026-11-22T09:00:00+00:00",
+        "stage": "logs",
+        "title": "Collected bounded error logs",
+        "detail": "Read the last 15 minutes of simulated logs. Response and event limits applied."
+      },
+      {
+        "id": 4,
+        "at": "2026-11-22T09:00:00+00:00",
+        "stage": "runbook",
+        "title": "Consulted approved recovery procedure",
+        "detail": "lambda-rollback/1.0"
+      }
+    ]
+  }
+}

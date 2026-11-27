@@ -1,0 +1,7 @@
+web/generated/
+artifacts/
+DESIGN.md
+tokens.json
+variables.css
+theme.css
+.agents/
