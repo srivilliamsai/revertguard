@@ -21,7 +21,6 @@
     "evaluate": ".venv/bin/python -m revertguard.evaluate",
     "proof:prepare": ".venv/bin/python scripts/prepare-proof.py",
     "proof:check": ".venv/bin/python scripts/check-public-evidence.py",
-    "release:prepare": ".venv/bin/python scripts/release-bundle.py",
     "check": "npm run typecheck && npm test && .venv/bin/ruff check backend infra scripts/*.py && .venv/bin/python -m pytest && npm run build",
     "preview": "vite preview --host 127.0.0.1",
     "cloud:build": ".venv/bin/python scripts/cloud-build.py",

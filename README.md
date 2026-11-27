@@ -78,12 +78,12 @@ certify competition eligibility or submission. See the
 
 ```sh
 npm run proof:check
-npm run release:prepare
 ```
 
-`release:prepare` creates an allowlisted source copy and manifest inside ignored
-`.cloud-build` for review. It does not commit, publish, log in or deploy. The public
-package excludes runtime databases, AWS files, private build evidence and outputs.
+The repository includes the application, required build/test/deployment scripts and
+reviewed evidence. Local maintainer settings, generated screenshots, private build
+assemblies, AWS credentials, runtime databases and deployment outputs are excluded.
+The running-app screenshot has one canonical copy in `public/evidence`.
 `proof:prepare` deliberately regenerates static evidence from available private
 records; a clean clone keeps the committed redacted package and runs `proof:check`.
 
@@ -147,8 +147,11 @@ establish live acceptance for every adapter or a newly built release.
 - [Reference implementation comparison](docs/REFERENCE-COMPARISON.md)
 - [Dashboard release and competition readiness](docs/DASHBOARD-RELEASE-2026-11-27.md)
 - [Competition article draft](docs/COMPETITION-DRAFT.md)
-- [Pinned development skills](docs/skills-sources.json)
 
 The original DESIGN.md, tokens.json, variables.css and theme.css are preserved. New
 application code is MIT licensed, copyright 2026 SRI VILLIAM SAI A. Node and Python
 dependencies are locked.
+
+`uv.lock` and `package-lock.json` are intentionally versioned for reproducible installs.
+They describe dependencies, versions, public download URLs and integrity hashes.
+Credentials, environment files, runtime data and generated build/test output are ignored.

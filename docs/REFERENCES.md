@@ -27,5 +27,5 @@ there to an xAI style extraction. No xAI logos or downloaded product assets are 
 
 Runtime package licenses remain with their owners. Inter and Geist Mono are distributed
 through Fontsource under their bundled font licenses. Lucide icons use the ISC license.
-Development skill upstream commits are in skills-sources.json; skill files keep upstream
-licenses and are not relicensed as RevertGuard's original code.
+Development skills are local tooling, excluded from the application repository. They
+retain their upstream licenses and are not relicensed as RevertGuard's original code.
