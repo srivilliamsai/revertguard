@@ -1,6 +1,6 @@
-# Dependencies and generated builds. Commit uv.lock and package-lock.json.
-!uv.lock
-!package-lock.json
+# Dependency lockfiles are intentional source files.
+!/uv.lock
+!/package-lock.json
 node_modules/
 .venv/
 venv/
@@ -9,7 +9,7 @@ build/
 *.egg-info/
 *.tsbuildinfo
 
-# Credentials and machine-specific environment settings.
+# Credentials, machine-specific configuration and authentication captures.
 .env
 .env.*
 !.env.example
@@ -18,14 +18,20 @@ build/
 .netrc
 .pypirc
 .npmrc
+.git-credentials
 *.pem
 *.key
 *.p12
 *.pfx
 id_rsa
 id_ed25519
+playwright/.auth/
+.auth/
+/storage-state*.json
+/auth-state*.json
+*.har
 
-# Runtime state, caches and generated test output.
+# Runtime databases, caches and generated test output.
 .data/
 *.sqlite
 *.sqlite3
@@ -45,6 +51,7 @@ __pycache__/
 .tox/
 .nox/
 .cache/
+.uv-cache/
 .coverage
 .coverage.*
 coverage/
@@ -52,24 +59,82 @@ coverage.xml
 htmlcov/
 test-results/
 playwright-report/
-artifacts/screenshots/
 *.log
 
-# Private cloud assemblies and account-specific output.
+# Generated reports stay local; the API contract is a maintained source input.
+/artifacts/*
+!/artifacts/openapi.json
+
+# Private cloud assemblies, connection plans and account-specific output.
 cdk.out/
 .cdk.staging/
 .aws-sam/
 .cloud-build/
 infra/outputs*.json
 cdk-outputs*.json
+/cdk.context.json
+/*-connection-plan.json
 
-# Local maintainer instructions, tools and editor settings.
-/AGENTS.md
+# Public documentation allowlist. Review new guides before adding them here.
+/docs/*
+!/docs/ARCHITECTURE.md
+!/docs/AWS-MIGRATION.md
+!/docs/CONNECTING-PROJECTS.md
+!/docs/DEVELOPMENT.md
+!/docs/REFERENCES.md
+!/docs/RULES.md
+
+# Assistant settings and local maintainer tools.
 .agents/
 .tools/
+.codex/
+.claude/
+.cursor/
+.continue/
+.opencode/
+.aider*
+.mcp.json
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CODEX.md
+codex.md
+/CODEX*
+/codex*
+
+# Internal plans, task notes and completion reports.
+/plans/
+/reports/
+/notes/
+/scratch/
+/tmp/
+/PLAN.md
+/PLANS.md
+/TODO.md
+/TASKS.md
+/PROGRESS.md
+/PROJECT_STATUS.md
+/PROJECT_LOG*.md
+/IMPLEMENTATION.md
+/VERIFICATION.md
+/DELIVERY*.md
+/COMPLETION*
+/plan.md
+/plans.md
+/todo.md
+/tasks.md
+/progress.md
+/completion*
+/*-plan.md
+/*-report.md
+/*-handoff.md
+/*-PLAN.md
+/*-REPORT.md
+/*-HANDOFF.md
+
+# Editor and operating-system files.
 .idea/
 .vscode/
-docs/skills-sources.json
 .DS_Store
 *.swp
 *.swo

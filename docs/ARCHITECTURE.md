@@ -1,6 +1,6 @@
 # RevertGuard architecture
 
-## Current local system
+## Development simulator
 
 ```mermaid
 flowchart TB
@@ -60,10 +60,10 @@ transactions, a durable outbox, fixed resource bindings and provider preconditio
 | POST /api/local/incidents/{id}/expire | Owner/local-only    | Exercise expiry enforcement                       |
 | GET /api/replay                       | Public              | Captured local recovery                           |
 | GET /api/proof                        | Public              | Actual local evaluation report                    |
-| GET /api/dashboard                   | Operator            | Stored owner-scoped metrics and service snapshots |
-| GET /api/dashboard/incidents         | Operator            | Bounded filtered history with snapshot cursors    |
-| GET /api/dashboard/report            | Operator            | Allowlisted JSON or CSV report                    |
-| POST /api/dashboard/health-refresh   | Operator            | Explicit, rate-limited service health observation |
+| GET /api/dashboard                    | Operator            | Stored owner-scoped metrics and service snapshots |
+| GET /api/dashboard/incidents          | Operator            | Bounded filtered history with snapshot cursors    |
+| GET /api/dashboard/report             | Operator            | Allowlisted JSON or CSV report                    |
+| POST /api/dashboard/health-refresh    | Operator            | Explicit, rate-limited service health observation |
 
 Pydantic models define the backend data contract. The running API exposes OpenAPI.
 The local replay contains synthetic data. The public `/proof` page packages separately
@@ -92,12 +92,10 @@ session polling, private API calls or recovery controls.
 
 ## AWS implementation
 
-Cloud adapters are in `backend/revertguard/cloud`; `infra/stack.ts` defines the native
-managed harness and service boundaries. The original checkout-dev recovery was
-verified in AWS on November 23. Connected-project extensions have separate rollout
-gates; see [the delivery record](DELIVERY-2026-11-26.md) and
-[connection architecture and setup](CONNECTING-PROJECTS.md). A locally simulated or
-mocked connector is not evidence of a live AWS recovery on that platform.
+Cloud adapters live in `backend/revertguard/cloud`; `infra/stack.ts` defines the
+managed harness and service boundaries. Each reviewed project binds exact deployment
+resources and permissions. See [AWS setup](AWS-MIGRATION.md) and
+[Connecting projects](CONNECTING-PROJECTS.md) for configuration requirements.
 
 ```mermaid
 flowchart TB
@@ -114,13 +112,17 @@ flowchart TB
   Worker --> Dynamo
   Dynamo --> Stream[New approval stream]
   Stream --> Executor[Restricted rollback executor]
-  Executor --> Lambda[One sandbox Lambda dev alias]
+  Executor --> Target[Registered deployment adapter]
+  Target --> Lambda[Lambda alias]
+  Target --> ECS[ECS service]
+  Target --> CodeDeploy[CodeDeploy deployment group]
+  Target --> CloudFront[CloudFront origin release]
   Executor --> Dynamo
 ```
 
-The cloud harness has an exact tool allowlist; no shell, filesystem, arbitrary URLs or
-runtime-command API. It cannot create approvals or update aliases. Only the executor
-receives UpdateAlias permission, scoped to the dedicated development function.
-Lambda authorizes this operation against its function ARN. Configuration and the
-authenticated controller require the `dev` alias, with RevisionId used on the API
-request. The public replay never invokes the live agent.
+The cloud harness has an exact tool allowlist; no shell, filesystem, arbitrary URL
+or runtime-command API. It cannot create approvals or mutate deployments. The
+executor uses the connection's exact resource permissions and provider preconditions.
+Lambda recovery uses the registered alias and `RevisionId`; CloudFront recovery uses
+`IfMatch`. ECS and CodeDeploy require a shared deployment guard. The public Evidence
+page and captured simulator replay do not invoke the live agent.

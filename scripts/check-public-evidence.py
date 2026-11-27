@@ -23,7 +23,7 @@ if data["local_evaluation"]:
     assert data["local_evaluation"]["cloud_verified"] is False
 if data["cloud_recovery"]:
     assert (root / "public" / data["cloud_recovery"]["screenshot"].lstrip("/")).is_file()
-references = json.loads((root / "docs/reference-audit.json").read_text())
+references = json.loads((root / "public/evidence/reference-audit.json").read_text())
 assert len(references["repositories"]) == 15
-assert references == json.loads((root / "public/evidence/reference-audit.json").read_text())
+validate_public_text(references)
 print("Static evidence validated: scope labels, observations, redaction and assets.")

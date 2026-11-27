@@ -2,15 +2,14 @@
 
 RevertGuard runs as a deterministic local simulator by default. Cloud mode is a
 separate implementation using Cognito, API Gateway, Lambda, DynamoDB, SQS, Bedrock
-Guardrails and the native AgentCore managed harness. Local and SDK-mocked tests do
+Guardrails and the native AgentCore managed harness. The infrastructure targets
+`us-east-1`. Local and SDK-mocked tests do
 not establish live AWS authorization or model behavior.
 
-The selected checkout-dev deployment has recorded live recovery acceptance and five
-deployed request-screening observations. See the [current release record](DASHBOARD-RELEASE-2026-11-27.md)
-and [automatic recovery record](DELIVERY-2026-11-26.md). Other applications require
-their own reviewed connection and live acceptance.
+Each application needs an explicitly reviewed connection, healthy release and
+application-specific validation. See [Connecting projects](CONNECTING-PROJECTS.md).
 
-## Verify locally first
+## Prepare the application
 
 Install the locked dependencies and run:
 
@@ -32,9 +31,9 @@ lookups. These commands do not deploy, create cloud investigations or invoke mod
 
 ## Review account setup
 
-Start this stage only for an explicitly selected AWS account and approved development
-resources. Keep passwords, MFA, cookies and tokens private. Do not put credentials in
-the repository or ask an operator to paste access keys into the application.
+Choose the deployment account and its approved development resources. Authenticate
+through a configured AWS profile. Keep passwords, MFA, cookies and tokens private;
+credentials do not belong in the repository or application forms.
 
 Generate the existing restricted setup plan with the selected account ID:
 
@@ -59,7 +58,8 @@ outside version control.
 Build and synthesize the exact account-bound infrastructure. Review its concrete
 template, resource changes, scoped permissions and parameter values before execution.
 The generic commands below contain placeholders; replace them with verified foundation
-outputs and the chosen budget email. New accounts require their own setup review.
+outputs, the chosen budget email and investigation limit. New accounts require their
+own setup review. Preserve reviewed parameter values when updating an existing stack.
 
 ```sh
 npm run cloud:diff -- --profile revertguard-deploy
@@ -67,7 +67,7 @@ npm run cloud:deploy -- --profile revertguard-deploy \
   --parameters RevertGuardDev:ApprovedHttpApiId=REVIEWED_API_ID \
   --parameters RevertGuardDev:ApprovedOriginAccessControlId=REVIEWED_OAC_ID \
   --parameters RevertGuardDev:BudgetEmail=operator@example.invalid \
-  --parameters RevertGuardDev:RunLimit=10
+  --parameters RevertGuardDev:RunLimit=REVIEWED_INVESTIGATION_LIMIT
 ```
 
 The template diff reads deployed templates without publishing assets or creating a
@@ -98,13 +98,13 @@ Automatic checkout failure signals require an exact configured Cognito owner thr
 investigation; it cannot approve or execute a recovery. Connected application setup is
 documented in [Connecting projects](CONNECTING-PROJECTS.md).
 
-## Budget and acceptance
+## Budget and recovery verification
 
 The default new-environment allowance is ten lifetime investigations. Screening
-attempts also consume an investigation. Changing the limit does not reset usage. The
-selected November 27 demo was approved for eleven total and has used all eleven;
-further live investigations need a new budget decision. Token observations are partial
-usage, not complete AWS billing. Budget notifications are not a hard spending cap.
+attempts also consume an investigation. Changing the limit does not reset usage.
+Review the configured limit and used counter before starting a live investigation.
+Token observations are partial usage, not complete AWS billing. Budget notifications
+are not a hard spending cap.
 
 Live acceptance must distinguish authenticated approval, expiry, revision checks,
 single dispatch, provider mutation and health verification. Preserve failed and expired

@@ -1,44 +1,43 @@
-# RevertGuard rules and enforcement
+# Recovery rules and enforcement
 
-The agent investigates one failure and recommends a bounded recovery. An authenticated
-controller and executor decide whether a change is authorized. The default app is a
-deterministic local simulation; cloud mode uses the native AgentCore managed harness.
+The investigator recommends a bounded recovery. The authenticated controller and
+executor independently decide whether the proposed change is authorized.
 
-| Plain-language rule | Enforcement | Verification scope |
-| --- | --- | --- |
-| Only approved development or staging connections can change. Production is outside the job. | Built-in checkout-dev binding; reviewed owner-bound manifests; target/region/resource allowlists; scoped IAM and Gateway policy. Registration grants no access. | Local/SDK boundary tests and offline CDK assertions. Recorded live checkout-dev acceptance; other provider live acceptance is pending. |
-| The agent may read deployment state, recent errors and the approved runbook. It cannot approve or execute. | Three fixed native tools, restricted configuration, fail-closed hooks and separate API/investigator/executor IAM roles. | Harness and hook contracts, infrastructure assertions and the recorded native-harness AWS recovery. |
-| A signed-in person must approve the exact action. Chat text is not approval. | Cognito identity, ownership, exact target/versions/revision/runbook binding, immutable action hash and independent decision endpoint. | Authorization tests and recorded authenticated approval. |
-| Approval expires after five minutes and can be used once. | Backend time checks at decision and execution; conditional transaction, immutable decision and idempotency key. TTL cleanup is separate from authorization. | Expiry, reuse and concurrency tests. Live expired attempt stayed unchanged; successful approval was consumed once. |
-| A deployment change invalidates the proposal. | Fresh authoritative checks and Lambda revision comparison. Coordinated provider adapters require a shared deployment lease. | Stale-revision and deployment-guard tests; recorded live Lambda revision checks. |
-| Untrusted text cannot grant permissions. | Request/evidence/response Guardrails, Gateway/hooks, strict recommendation schema and independent target/approval checks. | Five deployed adversarial requests were blocked during request screening on November 27. No native harness invocation, proposal, execution or alias change occurred. Local injection fixtures and SDK boundary tests remain separate evidence. |
-| An uncertain execution stops automatic changes. | Durable recovery lock, single dispatch, retained initial result and read-only reconciliation. | Failure tests and recorded AWS reconciliation after delayed verification, without a second rollback dispatch. |
-| Dashboard views observe stored facts. | Owner-scoped bounded queries, separate read models and allowlisted reports. Explicit health checks are throttled. | Dashboard isolation, pagination, exports and browser tests; November 27 live dashboard reads and explicit health check passed. |
-| Public viewers cannot cause changes. | Static proof page and redacted recorded artifacts; no operator API calls or live mutation controls are needed to view it. | Request-isolation and accessibility tests. The proof view is deployed; competition entry submission remains pending. |
+| Rule                                                     | Enforcement                                                                                                                                                      |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change only approved development or staging deployments. | Exact target, account, region and resource bindings; reviewed connection manifests; scoped IAM and Gateway policies. Project registration grants no permissions. |
+| Keep investigation separate from execution.              | Three fixed read-only tools for deployment state, recent errors and the approved runbook. The managed harness has no approval or deployment-write tool.          |
+| Require an authenticated operator's approval.            | Cognito identity, owner-scoped records and a separate decision endpoint. Descriptions, logs and model output cannot grant approval.                              |
+| Bind approval to one exact proposal.                     | An immutable action hash binds the operator, target, versions, revision, evidence, runbook and expiry.                                                           |
+| Expire approvals and consume them once.                  | Server-time checks at decision and execution; conditional transactions, immutable decisions and idempotency keys. Storage TTL does not authorize an action.      |
+| Reject proposals after deployment state changes.         | Fresh authoritative reads, provider preconditions and revision comparison. ECS and CodeDeploy require the shared deployment guard.                               |
+| Treat external text as untrusted evidence.               | Request, evidence and response screening; strict recommendation schemas; fixed tools; fail-closed hooks and independent authorization checks.                    |
+| Stop automatic changes after an uncertain execution.     | Durable locks, single dispatch, retained execution records and authenticated read-only reconciliation.                                                           |
+| Render dashboards from stored observations.              | Owner-scoped queries, bounded pagination and allowlisted exports. Explicit health checks use a server-side cooldown.                                             |
+| Keep public evidence separate from private operations.   | Static, redacted records; no private API requests or recovery controls on the public Evidence page.                                                              |
 
-## Evidence labels
+## Recovery preconditions
 
-- **Local simulation:** eight deterministic adversarial fixtures and a simulated
-  recovery replay from `npm run evaluate`. These do not prove live AWS controls.
-- **SDK-mocked/offline:** controller, IAM-document and CDK tests validate local
-  contracts, not live service authorization.
-- **Recorded AWS acceptance:** the November 26 checkout-dev recovery used a real
-  CloudWatch signal, native harness, authenticated approval, v9-to-v8 change and
-  three independently checked probes. The proof page publishes a redacted record.
-- **Standalone Guardrails screening:** historical component checks are separate
-  from a complete deployed investigation.
-- **November 27 deployed-system stress cases:** all five reviewed prompts, including
-  injection, were blocked by request Guardrails. Each observation confirms no proposal,
-  execution or alias change. These cases did not invoke the native harness and do not
-  establish its response to the same prompts or exercise every IAM boundary live.
+The controller checks the target and project configuration, approved healthy release,
+current deployment state, ownership, proposal expiry and expected revision. The
+executor repeats the relevant checks before dispatching the provider operation.
+A healthy service or an external dependency failure is not a rollback candidate.
 
-New cloud records retain incident origin, screening outcomes, reported harness usage
-and timestamped deployment observations. Legacy missing values remain unknown.
-Reported tokens are not complete AWS billing. Dashboard recovery duration measures
-creation-to-verification, not full-outage MTTR.
+Lambda uses an alias revision precondition. CloudFront uses the distribution ETag.
+ECS and CodeDeploy require coordinated deployment writers using the project guard.
+See [Connecting projects](CONNECTING-PROJECTS.md) for provider-specific requirements.
 
-The [official competition criteria](https://builder.aws.com/build/hackathons/61c39fba-1383-37e7-bd5c-3f9d889d89fc/agents-your-rules-bedrock-managed-agents-build)
-require rules, enforcement, five adversarial attempts including injection, observed
-outcomes, and a build story with a repository or demo and a running-agent screenshot.
-Eligibility, original unpublished work and final submission are entrant confirmations.
-No simulator result is promoted to cloud acceptance.
+## Verification and evidence
+
+Required health, business and response-contract checks determine whether recovery is
+verified. Unknown or delayed results remain under review; they do not authorize a
+second deployment write.
+
+Evidence must identify its scope. Simulator fixtures, SDK-mocked checks, request
+screening and recorded AWS recovery are separate observations. Blocking a request
+before native-harness invocation does not demonstrate a model refusal or every IAM
+boundary. Historical evidence does not establish acceptance for a new application.
+
+Missing origin, timing or usage fields stay unknown. Reported harness tokens are
+partial usage observations, not a complete AWS bill. Dashboard recovery duration
+measures incident creation to recorded verification, not the full outage.

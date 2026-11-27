@@ -29,5 +29,4 @@ destination.mkdir(parents=True, exist_ok=True)
 image = root / "artifacts/screenshots/live-recovery.jpg"
 if data["cloud_recovery"] and image.exists():
     shutil.copyfile(image, destination / "recovery-cloud-20261126.jpg")
-shutil.copyfile(root / "docs/reference-audit.json", destination / "reference-audit.json")
 print("Prepared allowlisted recorded evidence. Publication and fresh cloud tests remain separate.")

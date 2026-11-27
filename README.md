@@ -87,7 +87,7 @@ repository. Dependency lockfiles are included for reproducible installs.
 - [AWS setup and deployment](docs/AWS-MIGRATION.md)
 - [Architecture and API contracts](docs/ARCHITECTURE.md)
 - [Recovery rules and enforcement](docs/RULES.md)
-- [Development checks and verification scope](docs/VERIFICATION.md)
+- [Development and contribution guide](docs/DEVELOPMENT.md)
 - [References and third-party licenses](docs/REFERENCES.md)
 
 ## License

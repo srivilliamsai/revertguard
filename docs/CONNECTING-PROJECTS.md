@@ -11,12 +11,12 @@ an AgentCore managed harness, fixed read tools and fail-closed hooks.
 
 ## Supported deployment units
 
-| Platform | Saved recovery release | Execution precondition |
-| --- | --- | --- |
-| Lambda API | Published numeric function version | Alias revision and version; `UpdateAlias` with `RevisionId` |
-| ECS rolling service | Task-definition ARN, digest-pinned images and exact task/execution roles | Stable ECS deployment and the shared project deployment guard |
-| EC2 through CodeDeploy | S3 bundle key, S3 version, ETag and bundle type | EC2/On-Premises in-place group, stable deployment and shared guard |
-| Static S3 website through CloudFront | Sealed release prefix and pinned manifest | Distribution ETag; change only the registered origin path, then invalidate viewer paths |
+| Platform                             | Saved recovery release                                                   | Execution precondition                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Lambda API                           | Published numeric function version                                       | Alias revision and version; `UpdateAlias` with `RevisionId`                             |
+| ECS rolling service                  | Task-definition ARN, digest-pinned images and exact task/execution roles | Stable ECS deployment and the shared project deployment guard                           |
+| EC2 through CodeDeploy               | S3 bundle key, S3 version, ETag and bundle type                          | EC2/On-Premises in-place group, stable deployment and shared guard                      |
+| Static S3 website through CloudFront | Sealed release prefix and pinned manifest                                | Distribution ETag; change only the registered origin path, then invalidate viewer paths |
 
 ECS and CodeDeploy do not have Lambda's update revision precondition. All deployment
 writers must use the shared guard. Uncoordinated deployment writers, blue/green
@@ -59,8 +59,8 @@ Configure the currency and quote total as expected fields as well as `healthy`.
 4. Download the setup plan. It includes the configuration digest, owned project
    key, releases, exact read/execution policies and connection requirements. The
    plan includes at most eight releases, preserving the selected healthy release.
-5. Review the resources and IAM permissions with the AWS owner. In this account,
-   owner IAM updates remain manual. New connections need a reviewed runtime
+5. Review the resources and IAM permissions with the AWS owner. Apply owner IAM
+   setup separately from application deployment. New connections need a reviewed runtime
    boundary and the setup permissions for their dedicated native harness/Gateway;
    an existing-stack policy may have retired those initial provisioning grants.
    Policy-size limits are a gate, not a reason to replace restricted permissions
@@ -72,9 +72,14 @@ Configure the currency and quote total as expected fields as well as `healthy`.
    npm run cloud:build
    npm run cloud:check
    REVERTGUARD_CONNECTION_PLANS=/absolute/path/project-connection-plan.json \
-     CDK_DEFAULT_ACCOUNT=123456789012 npm run cloud:synth -- \
-     --no-lookups --output .cloud-build/connected-cdk.out
+     CDK_DEFAULT_ACCOUNT=YOUR_AWS_ACCOUNT_ID CDK_DEFAULT_REGION=us-east-1 \
+     node_modules/.bin/cdk synth --strict --no-lookups \
+     --output .cloud-build/connected-cdk.out
    ```
+
+   Replace `YOUR_AWS_ACCOUNT_ID` with the account in the reviewed connection plan.
+   This account-bound command uses CDK directly. The `cloud:synth` npm script uses
+   a placeholder account for offline infrastructure checks.
 
    The manifest loader validates the contracts and recomputes IAM documents; it
    does not trust policy statements supplied in downloaded JSON. Up to three
@@ -92,10 +97,9 @@ Configure the currency and quote total as expected fields as well as `healthy`.
    an executing recovery must finish or be reconciled first. Resuming or changing
    the healthy release invalidates older project configuration revisions.
 
-No other real application's resource names were supplied for the November 26
-verification. Checkout-dev is the selected AWS live-check target; other connector
-workflows are verified locally and against injected SDK responses, not asserted
-to have run on real ECS/EC2/website deployments.
+Validate the exact application and deployment adapter in its intended environment
+before relying on recovery. Simulator and SDK-mocked behavior do not establish live
+AWS permissions or application health.
 
 ## ECS and CodeDeploy CI guard
 
@@ -129,8 +133,8 @@ Upload all files into a distinct prefix such as `releases/release-8/`. Its
 {
   "version": "release-8",
   "files": [
-    {"path": "index.html", "version_id": "PINNED_S3_VERSION"},
-    {"path": "assets/app.js", "version_id": "PINNED_S3_VERSION"}
+    { "path": "index.html", "version_id": "PINNED_S3_VERSION" },
+    { "path": "assets/app.js", "version_id": "PINNED_S3_VERSION" }
   ]
 }
 ```
@@ -154,7 +158,8 @@ An EventBridge rule receives only the configured alarm or pipeline event, in the
 reviewed account and region. The receiver validates the source and event time,
 then commits a deduplication receipt, quota counter, incident and investigation
 outbox job atomically. Delivery retries do not create duplicate investigations.
-The shared ten-investigation allowance in the current AWS deployment is not reset.
+Each accepted investigation consumes the configured shared allowance; delivery
+retries do not reset it.
 
 The investigator reads the deployment, recent errors and approved recovery
 procedure. A failed build with a healthy running release does not justify a
