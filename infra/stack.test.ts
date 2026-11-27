@@ -1,4 +1,5 @@
 import { App } from 'aws-cdk-lib';
+import { runInNewContext } from 'node:vm';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { RevertGuardStack } from './stack';
@@ -347,6 +348,26 @@ describe('AWS infrastructure boundaries', () => {
       CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
       OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
     });
+  });
+  it('serves direct evidence links while preserving API and asset requests', () => {
+    const code = entries('AWS::CloudFront::Function')[0][1].Properties.FunctionCode;
+    const handler = runInNewContext(`${code}; handler`);
+    for (const uri of ['/', '/proof', '/proof/', '/app/dashboard', '/auth/callback']) {
+      const request = { uri, querystring: { reference: { value: 'preserved' } } };
+      const result = handler({ request });
+      expect(result.uri).toBe('/index.html');
+      expect(result.querystring).toBe(request.querystring);
+    }
+    for (const uri of [
+      '/api/dashboard',
+      '/api/missing',
+      '/assets/main.js',
+      '/evidence/manifest.json',
+      '/proof-other',
+      '/private.txt',
+    ]) {
+      expect(handler({ request: { uri } }).uri).toBe(uri);
+    }
   });
   it('uses durable state, a stream outbox and bounded SQS consumers', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {

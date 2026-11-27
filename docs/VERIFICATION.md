@@ -15,7 +15,7 @@ labelled separately. Source and hosted checks are available at
 | `npm run test:e2e` | 27 browser tests passed, including owner boundaries, mobile and accessibility. |
 | `npm run test:preview` | 2 production-preview workflow tests passed. |
 | `npm run cloud:build` | Locked Linux ARM64 packaging passed. |
-| `npm run cloud:check` | 29 offline infrastructure assertions passed. |
+| `npm run cloud:check` | 30 offline infrastructure assertions passed, including direct public evidence routing and API/asset isolation. |
 | `npm run cloud:synth` | Strict synthesis passed without AWS credentials or lookups. |
 | `npm run proof:check` | Static evidence, labels, observations and redaction checks passed. |
 

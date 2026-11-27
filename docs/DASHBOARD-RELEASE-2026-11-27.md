@@ -29,7 +29,7 @@ checkout development alias stayed on healthy version 8 with its original revisio
 | `npm run format:check` and `ruff format --check` | Passed for frontend, infrastructure, scripts and Python. |
 | `npm run evaluate` | 8/8 deterministic simulator cases. This is not cloud acceptance. |
 | `npm run cloud:build` | Hash-pinned Linux ARM64 packaging passed; packaged backend source matches the workspace. |
-| `npm run cloud:check` | 29 infrastructure assertions passed. No AWS authorization is inferred from offline assertions. |
+| `npm run cloud:check` | 30 infrastructure assertions passed, including direct evidence routing. No AWS authorization is inferred from offline assertions. |
 | `npm run cloud:synth` | Strict offline synthesis passed without AWS credentials or lookups. |
 | `npm run test:e2e` | 27 browser tests passed, including owner boundaries, mobile layout and accessibility. |
 | `npm run test:preview` | 2 production-preview browser tests passed. |
@@ -49,6 +49,12 @@ The approved investigation limit increased from ten to eleven without resetting 
 counter. The five tests advanced usage from six to eleven. Further investigations need
 a new budget decision. Request screening can consume AWS services even when no model
 is invoked. Token observations do not establish complete account billing.
+
+The final unsigned-in browser check exposed a CDN route gap: client-side navigation
+supported `/proof`, but a direct request returned 403. The release adds exact `/proof`
+and `/proof/` rewrites to the existing application entry point. A synthesized-function
+test exercises those links and preserves API, asset and unrelated paths. This keeps
+API authorization errors separate from HTML routing.
 
 ## Observed adversarial outcomes
 

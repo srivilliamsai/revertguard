@@ -686,7 +686,7 @@ export class RevertGuardStack extends Stack {
     const rewrite = new cloudfront.Function(this, 'SpaRoutes', {
       functionName: `${this.stackName}-SpaRoutes`,
       code: cloudfront.FunctionCode.fromInline(
-        "function handler(event) { var r=event.request; if (r.uri==='/' || r.uri==='/app' || r.uri.indexOf('/app/')===0 || r.uri==='/auth/callback') { r.uri='/index.html'; } return r; }",
+        "function handler(event) { var r=event.request; if (r.uri==='/' || r.uri==='/proof' || r.uri==='/proof/' || r.uri==='/app' || r.uri.indexOf('/app/')===0 || r.uri==='/auth/callback') { r.uri='/index.html'; } return r; }",
       ),
     });
     const cdn = new cloudfront.Distribution(this, 'WebsiteCDN', {
