@@ -1,8 +1,11 @@
 """Local KV implementation of the conditional project-record storage contract."""
 
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 
-from .models import DomainError
+from .models import DomainError, Incident
 
 
 class LocalProjectStore:
@@ -63,15 +66,30 @@ class LocalProjectStore:
                 if json.loads(row["record"]).get("owner") == owner
             ]
 
-    def project_busy(self, target_key):
-        import sqlite3
-        from pathlib import Path
+    def recovery_path(self, target_key):
+        root = Path(self.store.path)
+        return root.with_name(root.stem + ".projects") / f"{target_key}.sqlite3"
 
-        directory = Path(self.store.path).parent / (Path(self.store.path).stem + ".projects")
-        path = directory / f"{target_key}.sqlite3"
+    def recorded_incident(self, project, incident_id):
+        path = self.recovery_path(project.key)
+        if path.exists():
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                db.row_factory = sqlite3.Row
+                data = self.store.load(db, "incidents", incident_id)
+                if data and data.get("owner") == project.owner:
+                    events = db.execute(
+                        "SELECT id,at,stage,title,detail FROM events "
+                        "WHERE incident_id=? ORDER BY id",
+                        (incident_id,),
+                    )
+                    return Incident.model_validate(data | {"events": [dict(row) for row in events]})
+        raise DomainError(404, "incident_not_found", "This incident was not found.")
+
+    def project_busy(self, target_key):
+        path = self.recovery_path(target_key)
         if not path.exists():
             return False
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return bool(db.execute("SELECT 1 FROM target_locks").fetchone())
 
     def all_projects(self):

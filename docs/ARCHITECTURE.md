@@ -61,7 +61,7 @@ transactions, a durable outbox, fixed resource bindings and provider preconditio
 | GET /api/replay                       | Public              | Captured local recovery                           |
 | GET /api/proof                        | Public              | Actual local evaluation report                    |
 | GET /api/dashboard                    | Operator            | Stored owner-scoped metrics and service snapshots |
-| GET /api/dashboard/incidents          | Operator            | Bounded filtered history with snapshot cursors    |
+| GET /api/dashboard/incidents          | Operator            | Owner-scoped history with storage pagination    |
 | GET /api/dashboard/report             | Operator            | Allowlisted JSON or CSV report                    |
 | POST /api/dashboard/health-refresh    | Operator            | Explicit, rate-limited service health observation |
 

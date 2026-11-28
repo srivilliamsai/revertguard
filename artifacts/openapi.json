@@ -1234,12 +1234,20 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "24h",
-                "7d",
-                "30d"
+              "anyOf": [
+                {
+                  "enum": [
+                    "24h",
+                    "7d",
+                    "30d"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "all",
+                  "type": "string"
+                }
               ],
-              "type": "string",
               "default": "7d",
               "title": "Range"
             }
@@ -2222,7 +2230,8 @@
             "enum": [
               "healthy",
               "failing",
-              "dependency_failure"
+              "dependency_failure",
+              "unknown"
             ],
             "title": "Health",
             "default": "failing"

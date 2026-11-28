@@ -1,6 +1,6 @@
 """Owned project metadata and project-scoped transactional recovery records."""
 
-from ..models import DomainError
+from ..models import DomainError, Incident
 from .store import DynamoStore
 
 
@@ -13,6 +13,12 @@ class DynamoProjectStore(DynamoStore):
         if key.startswith("PROJECT#"):
             operation["Put"]["Item"]["active"] = {"BOOL": data.get("status") == "active"}
         return operation
+
+    def recorded_incident(self, project, incident_id):
+        item = self.get(f"PROJECTDATA#{project.key}#INC#{incident_id}")
+        if not item or item.get("owner") != project.owner:
+            raise DomainError(404, "incident_not_found", "This incident was not found.")
+        return Incident.model_validate({k: item[k] for k in Incident.model_fields if k in item})
 
     def project_busy(self, key):
         # Locks are never stolen on a timer: an unknown deployment outcome stays locked.
@@ -116,17 +122,3 @@ class ProjectRecoveryStore:
 
     def for_owner(self, owner):
         return self.base.for_owner(owner, self.scoped("INC#"))
-
-    def release_lock(self, incident_id):
-        from botocore.exceptions import ClientError
-
-        try:
-            self.base.client.delete_item(
-                TableName=self.table_name,
-                Key=self.encode({"pk": f"LOCK#{self.project.id}"}),
-                ConditionExpression="incident_id = :id AND attribute_not_exists(uncertain)",
-                ExpressionAttributeValues=self.base.encode({":id": incident_id}),
-            )
-        except ClientError as error:
-            if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
-                raise

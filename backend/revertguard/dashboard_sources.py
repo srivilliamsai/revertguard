@@ -1,11 +1,14 @@
 """Bounded stored-state reads. No target adapters are initialized by these readers."""
 
 import hashlib
+import heapq
 import json
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .projects import Project
 
 
 @dataclass
@@ -30,15 +33,21 @@ class LocalDashboardSource:
     def read_database(path: Path):
         return closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True))
 
-    def read_incidents(self, path, owner, project_id, since, until):
+    def read_incidents(self, path, owner, project_id, since, until, *, anchor=None, limit=501):
+        predicate = ""
+        params = [owner, since, until]
+        if anchor:
+            predicate = "AND (json_extract(data,'$.created_at'), ? || id) < (?, ?) "
+            params.extend([project_id + "#", *anchor])
         with self.read_database(Path(path)) as db:
             items = [
                 json.loads(row[0]) | {"_project_id": project_id}
                 for row in db.execute(
                     "SELECT data FROM incidents WHERE json_extract(data,'$.owner')=? "
                     "AND json_extract(data,'$.created_at') BETWEEN ? AND ? "
-                    "ORDER BY json_extract(data,'$.created_at') DESC,id DESC LIMIT 501",
-                    (owner, since, until),
+                    + predicate
+                    + "ORDER BY json_extract(data,'$.created_at') DESC,id DESC LIMIT ?",
+                    (*params, limit),
                 )
             ]
             if items:
@@ -87,7 +96,6 @@ class LocalDashboardSource:
         result.truncated = len(result.projects) > 100
         result.projects = result.projects[:100]
         directory = Path(self.root.path).parent / (Path(self.root.path).stem + ".projects")
-        from .projects import Project
 
         for item in result.projects:
             project = Project.model_validate(item)
@@ -100,6 +108,36 @@ class LocalDashboardSource:
         result.truncated |= len(result.incidents) > 500
         result.incidents = result.incidents[:500]
         return result
+
+    def history_batch(self, owner, since, until, project_id, anchor, size):
+        root = Path(self.root.path)
+        sources = []
+        if project_id in (None, "sandbox:checkout-dev"):
+            sources.append((root, "sandbox:checkout-dev", "Checkout API"))
+        if project_id != "sandbox:checkout-dev":
+            with self.read_database(root) as db:
+                rows = db.execute(
+                    "SELECT record FROM project_records WHERE substr(pk,1,8)='PROJECT#' "
+                    "AND json_extract(record,'$.owner')=? "
+                    "AND (? IS NULL OR 'project:' || json_extract(record,'$.id')=?)",
+                    (owner, project_id, project_id),
+                )
+                for (raw,) in rows:
+                    project = Project.model_validate_json(raw)
+                    path = root.with_name(root.stem + ".projects") / f"{project.key}.sqlite3"
+                    if path.exists():
+                        sources.append((path, "project:" + project.id, project.name))
+
+        def candidates():
+            for path, scope, name in sources:
+                for item in self.read_incidents(
+                    path, owner, scope, since, until, anchor=anchor, limit=size + 1
+                ):
+                    key = (item["created_at"], scope + "#" + item["id"])
+                    yield key, item | {"_project_name": name}
+
+        rows = heapq.nlargest(size + 1, candidates(), key=lambda pair: pair[0])
+        return rows[:size], rows[size - 1][0] if len(rows) > size else None
 
     def health(self, owner, project_id):
         with self.read_database(Path(self.root.path)) as db:

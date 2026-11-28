@@ -63,6 +63,7 @@ export default function DashboardPage({
 }) {
   const query = useQueryClient();
   const [filters, setFilters] = useState<Filters>({ range: '7d', project: '', status: '', q: '' });
+  const [allDates, setAllDates] = useState(false);
   const [search, setSearch] = useState('');
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [notice, setNotice] = useState('');
@@ -83,12 +84,13 @@ export default function DashboardPage({
   });
   const historyParams = new URLSearchParams(base);
   historyParams.set('limit', '10');
+  if (allDates) historyParams.set('range', 'all');
   if (filters.status) historyParams.set('status', filters.status);
   if (filters.q) historyParams.set('q', filters.q);
   const cursor = cursors[cursors.length - 1];
   if (cursor) historyParams.set('cursor', cursor);
   const history = useQuery({
-    queryKey: ['dashboard-history', session?.owner, filters, cursor],
+    queryKey: ['dashboard-history', session?.owner, filters, allDates, cursor],
     queryFn: ({ signal }) =>
       operatorApi<IncidentPage>(query, `/dashboard/incidents?${historyParams}`, { signal }),
     enabled: !!session,
@@ -305,8 +307,8 @@ export default function DashboardPage({
           </div>
           {data.coverage.truncated && (
             <p role="status" className={s.notice}>
-              This view is limited to the latest {data.coverage.limit} indexed records. Counts cover
-              the displayed history; older records may be omitted.
+              Metrics and exports cover up to {data.coverage.limit} indexed records. Older incidents
+              are available in history.
             </p>
           )}
           <div className={s.allowance} role="status">
@@ -415,6 +417,17 @@ export default function DashboardPage({
                   Search
                 </button>
               </form>
+              <label className={s.allDates}>
+                <input
+                  type="checkbox"
+                  checked={allDates}
+                  onChange={(event) => {
+                    setAllDates(event.target.checked);
+                    setCursors([undefined]);
+                  }}
+                />
+                All dates
+              </label>
               <label className={s.statusFilter}>
                 Status
                 <select
@@ -443,7 +456,11 @@ export default function DashboardPage({
               <div className={s.historyEmpty}>
                 <FolderGit2 size={24} aria-hidden="true" />
                 <h3>No incidents in this view</h3>
-                <p>Change the filters or start an investigation from Workspace.</p>
+                <p>
+                  {history.data.next_cursor
+                    ? 'Choose Next to search older records.'
+                    : 'Change the filters or start an investigation from Workspace.'}
+                </p>
                 <Link to="/app" className={s.actionLink}>
                   Open workspace <ArrowRight size={16} aria-hidden="true" />
                 </Link>
@@ -640,7 +657,9 @@ function ProjectRow({
               ? 'Degraded at last check'
               : project.health === 'dependency_failure'
                 ? 'Dependency issue recorded'
-                : 'Health not checked'}
+                : project.health_checked_at
+                  ? 'Health unknown at last check'
+                  : 'Health not checked'}
         </span>
         <small>{age(project.health_checked_at, Math.max(now, checkedAt))}</small>
       </td>
@@ -651,7 +670,11 @@ function ProjectRow({
       <td data-label="Actions">
         <div className={s.projectActions}>
           <Link to={project.workspace_href ?? project.href} className={s.actionLink}>
-            {project.workspace_href ? 'Open workspace' : 'Finish setup'}
+            {project.workspace_href
+              ? 'Open workspace'
+              : project.status === 'paused'
+                ? 'Manage connection'
+                : 'Finish setup'}
           </Link>
           <button
             className={s.textButton}

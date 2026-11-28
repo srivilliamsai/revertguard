@@ -34,6 +34,7 @@ import s from './App.module.css';
 import StatusBadge from './StatusBadge';
 import { runtime } from './runtime';
 import ProjectsPage from './ProjectsPage';
+import type { Project } from './projects';
 import { appReturnPath, beginCloudSignIn, cloudSignOut, finishCloudSignIn } from './cloudAuth';
 
 const DashboardPage = lazy(() => import('./DashboardPage'));
@@ -251,7 +252,7 @@ export default function App() {
             }
           />
           <Route
-            path="/app/projects/:projectId/workspace/incidents/:id"
+            path="/app/projects/:projectId/workspace?/incidents/:id"
             element={
               <Workspace
                 session={session.data ?? undefined}
@@ -392,10 +393,21 @@ function Workspace({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const connection = useQuery({
+    queryKey: ['workspace-connection', session?.owner, projectId],
+    queryFn: ({ signal }) => operatorApi<Project>(query, `/projects/${projectId}`, { signal }),
+    enabled: !!session && !!projectId,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
+  });
+  const available =
+    !projectId ||
+    (!!connection.data?.healthy_release_id &&
+      ['active', 'simulation'].includes(connection.data.status));
   const incidents = useQuery({
     queryKey: scopedKey('incidents'),
     queryFn: ({ signal }) => operatorApi<Incident[]>(query, `${apiPrefix}/incidents`, { signal }),
-    enabled: !!session,
+    enabled: !!session && available,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
@@ -405,6 +417,7 @@ function Workspace({
       operatorApi<Incident>(query, `${apiPrefix}/incidents/${id}`, { signal }),
     enabled: !!session && !!id,
     refetchInterval: (q) =>
+      available &&
       q.state.data &&
       (activeStatuses.has(q.state.data.status) || q.state.data.status === 'awaiting_approval')
         ? runtime.mode === 'local'
@@ -415,7 +428,7 @@ function Workspace({
   const deployment = useQuery({
     queryKey: scopedKey('targets'),
     queryFn: ({ signal }) => operatorApi<Deployment[]>(query, `${apiPrefix}/targets`, { signal }),
-    enabled: !!session,
+    enabled: !!session && available,
     staleTime: 30000,
     refetchInterval: false,
   });
@@ -429,7 +442,7 @@ function Workspace({
           signal,
         },
       ),
-    enabled: !!session,
+    enabled: !!session && available,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
@@ -477,6 +490,33 @@ function Workspace({
         <Button onClick={onEnter}>Sign in</Button>
       </section>
     );
+  if (projectId && connection.isPending) return <Loading />;
+  if (projectId && connection.isError) return <ErrorNotice>{connection.error.message}</ErrorNotice>;
+  if (!available)
+    return (
+      <>
+        <NavLink to={`/app/projects/${projectId}`}>Manage project connection</NavLink>
+        <h1>{id ? 'Recorded incident' : 'Project connection inactive'}</h1>
+        <p>
+          {connection.data?.status === 'paused'
+            ? 'This project is paused.'
+            : 'This connection requires setup.'}{' '}
+          Recovery actions are unavailable.
+        </p>
+        {id && selected.isPending && <Loading />}
+        {selected.isError && <ErrorNotice>{selected.error.message}</ErrorNotice>}
+        {current && (
+          <>
+            <Investigation incident={current} />
+            <section className={s.card}>
+              <h2>Activity</h2>
+              <Timeline incident={current} />
+            </section>
+          </>
+        )}
+        <NavLink to="/app/dashboard">All history</NavLink>
+      </>
+    );
   const target = deployment.data?.[0];
   return (
     <>
@@ -501,11 +541,13 @@ function Workspace({
             <Activity size={17} aria-hidden="true" />
             {!target
               ? 'Loading…'
-              : target.health === 'healthy'
-                ? 'Healthy'
-                : target.health === 'dependency_failure'
-                  ? 'Dependency issue'
-                  : 'Degraded'}
+              : target.health === 'unknown'
+                ? 'Unknown'
+                : target.health === 'healthy'
+                  ? 'Healthy'
+                  : target.health === 'dependency_failure'
+                    ? 'Dependency issue'
+                    : 'Degraded'}
           </strong>
         </div>
         <div>

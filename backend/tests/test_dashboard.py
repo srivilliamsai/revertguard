@@ -138,3 +138,34 @@ def test_health_refresh_is_explicit_and_throttled(dashboard, monkeypatch):
     assert len(calls) == 1
     data = client.get("/api/dashboard").json()
     assert data["projects"][0]["health_checked_at"]
+
+
+def test_history_reaches_older_records_across_snapshot_limit_and_dates(dashboard):
+    client, service = dashboard
+    common = record(service, "0" * 32)
+    with service.store.transaction() as db:
+        for n in range(1, 502):
+            identity = f"{n:032x}"
+            service.store.save(db, "incidents", identity, common | {"id": identity})
+    record(
+        service, "archive", created_at="2021-01-01T00:00:00+00:00", description="Archived checkout"
+    )
+    record(service, "private", owner="someone-else", description="Archived checkout")
+    assert client.get("/api/dashboard").json()["coverage"]["truncated"]
+    params = {"range": "all", "limit": 100}
+    ids = []
+    while True:
+        data = client.get("/api/dashboard/incidents", params=params).json()
+        ids.extend(row["id"] for row in data["items"])
+        if not data["next_cursor"]:
+            break
+        params["cursor"] = data["next_cursor"]
+    assert ids == [f"{n:032x}" for n in range(501, -1, -1)] + ["archive"]
+    params = {"range": "all", "q": "Archived"}
+    result = client.get("/api/dashboard/incidents", params=params).json()
+    while result["next_cursor"] and not result["items"]:
+        result = client.get(
+            "/api/dashboard/incidents", params=params | {"cursor": result["next_cursor"]}
+        ).json()
+    assert [row["id"] for row in result["items"]] == ["archive"]
+    assert client.get("/api/dashboard/report?range=all").status_code == 422

@@ -50,8 +50,9 @@ deployment guard required by ECS and CodeDeploy.
 Cloud access requires a configured Cognito operator account. After sign-in:
 
 - **Dashboard** shows recorded service health, pending decisions and incident history,
-  with filters, ten-record pagination and CSV/JSON exports. Reports use the selected
-  period and project; history status and search filters do not change their scope.
+  with search and ten records per page. Choose **All dates** in incident history to
+  find older records. Metrics and CSV/JSON exports use the selected period and project
+  and cover up to 500 indexed records.
 - **Workspace** shows the selected investigation, proposed change and approval
   controls. Deployment fields are readable, with original evidence and logs available
   in expandable sections.

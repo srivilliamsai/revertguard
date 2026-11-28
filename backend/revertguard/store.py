@@ -46,6 +46,9 @@ class Store:
                     next_refresh REAL NOT NULL, snapshot TEXT,
                     PRIMARY KEY(owner, project_id)
                 );
+                CREATE INDEX IF NOT EXISTS incident_owner_date ON incidents(
+                    json_extract(data,'$.owner'), json_extract(data,'$.created_at') DESC, id DESC
+                );
                 CREATE INDEX IF NOT EXISTS event_incident ON events(incident_id, id);
             """)
 

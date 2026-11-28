@@ -14,6 +14,16 @@ class CloudDashboardSource:
         metadata, metadata_truncated = self.store.owner_records(owner, "0000", until)
         projects = [row for row in metadata if row["_key"].startswith("PROJECT#")]
         project_by_key = {row["_key"].removeprefix("PROJECT#"): row for row in projects}
+        missing = {
+            row["_key"].split("#")[1]
+            for row in records
+            if row["_key"].startswith("PROJECTDATA#") and "#INC#" in row["_key"]
+        }
+        for row in self.store.batch_records(
+            ["PROJECT#" + key for key in missing.difference(project_by_key)], owner
+        ):
+            projects.append(row)
+            project_by_key[row["_key"].removeprefix("PROJECT#")] = row
         incidents = []
         for row in records:
             key = row["_key"]
@@ -35,6 +45,38 @@ class CloudDashboardSource:
             limit=self.run_limit,
             health={key: by_key.get(health_key(owner, key), {}) for key in project_ids},
         )
+
+    def history_batch(self, owner, since, until, project_id, anchor, size):
+        keys, next_anchor = self.store.owner_index_page(owner, since, until, size, anchor)
+        namespaces = {
+            key.split("#")[1]
+            for _, key in keys
+            if key.startswith("PROJECTDATA#") and "#INC#" in key
+        }
+        projects = {
+            row["_key"]: row
+            for row in self.store.batch_records(["PROJECT#" + ns for ns in namespaces], owner)
+        }
+        matches = {}
+        for key in keys:
+            pk = key[1]
+            if pk.startswith("INC#"):
+                scope, name = "sandbox:checkout-dev", "Checkout API"
+            elif pk.startswith("PROJECTDATA#") and "#INC#" in pk:
+                project = projects.get("PROJECT#" + pk.split("#")[1])
+                if not project:
+                    continue
+                scope, name = "project:" + project["id"], project["name"]
+            else:
+                continue
+            if project_id in (None, scope):
+                matches[pk] = (key, scope, name)
+        records = {row["_key"]: row for row in self.store.batch_records(list(matches), owner)}
+        return [
+            (key, records[pk] | {"_project_id": scope, "_project_name": name})
+            for pk, (key, scope, name) in matches.items()
+            if pk in records
+        ], next_anchor
 
     def reserve_refresh(self, owner, project_id, now):
         try:

@@ -128,10 +128,17 @@ class ProjectTarget:
 
     def snapshot(self):
         before = self.alias()
-        checks = self.checks(self.alias_name)
+        if self.connection.kind == "lambda":
+            checks = self.lambda_checks(self.alias_name)
+        else:
+            checks = self.http_checks(before, before["FunctionVersion"])
         after = self.alias()
         if before["RevisionId"] != after["RevisionId"]:
             raise DomainError(409, "stale_deployment", "Deployment changed while checking health.")
+        health = "unknown"
+        if checks:
+            healthy = all(c["passed"] and c["version"] == before["FunctionVersion"] for c in checks)
+            health = "healthy" if healthy else "failing"
         return Deployment(
             target_id=self.project.id,
             name=self.project.name,
@@ -142,29 +149,25 @@ class ProjectTarget:
             current_version=before["FunctionVersion"],
             healthy_version=self.healthy.version,
             revision=before["RevisionId"],
-            health="healthy"
-            if checks
-            and all(c["passed"] and c["version"] == before["FunctionVersion"] for c in checks)
-            else "failing",
+            health=health,
         )
 
     def checks(self, qualifier):
         if self.connection.kind == "lambda":
             return self.lambda_checks(qualifier)
-        if qualifier == self.alias_name:
-            qualifier = self.alias()["FunctionVersion"]
-        release = self.releases.get(qualifier)
         state = self.alias()
-        # A non-running container/site cannot be probed through the current public endpoint.
-        running = bool(
-            release
-            and state["FunctionVersion"] == qualifier
-            and state.get("DeploymentReady", False)
-        )
+        if qualifier == self.alias_name:
+            qualifier = state["FunctionVersion"]
+        return self.http_checks(state, qualifier)
+
+    def http_checks(self, state, qualifier):
+        release = self.releases.get(qualifier)
+        if not release or state["FunctionVersion"] != qualifier or not state.get("DeploymentReady"):
+            return []
         checks = []
         for check in self.project.health_checks:
             try:
-                passed = running and self.http_probe(check, release.artifact["health_version"])
+                passed = self.http_probe(check, release.artifact["health_version"])
             except OSError, ValueError, TypeError, http.client.HTTPException:
                 passed = False
             checks.append(
@@ -343,8 +346,9 @@ class LambdaTarget(ProjectTarget):
             raise DomainError(409, "weighted_alias", "Weighted aliases require manual review.")
         return result
 
-    def rollback(self, proposal):
+    def rollback(self, proposal, *, before_dispatch=lambda: None):
         self.precondition(proposal)
+        before_dispatch()
         return self.clients["lambda"].update_alias(
             FunctionName=self.connection.function_name,
             Name=self.connection.alias,
@@ -409,8 +413,9 @@ class ECSTarget(ProjectTarget):
             "DeploymentReady": ready,
         }
 
-    def rollback(self, proposal):
+    def rollback(self, proposal, *, before_dispatch=lambda: None):
         self.precondition(proposal)
+        before_dispatch()
         result = self.clients["ecs"].update_service(
             cluster=self.connection.cluster,
             service=self.connection.service,
@@ -464,8 +469,9 @@ class CodeDeployTarget(ProjectTarget):
             "DeploymentReady": info["status"] == "Succeeded",
         }
 
-    def rollback(self, proposal):
+    def rollback(self, proposal, *, before_dispatch=lambda: None):
         self.precondition(proposal)
+        before_dispatch()
         result = self.clients["codedeploy"].create_deployment(
             applicationName=self.connection.application,
             deploymentGroupName=self.connection.deployment_group,
@@ -530,7 +536,7 @@ class StaticTarget(ProjectTarget):
             "DeploymentReady": response["Distribution"]["Status"] == "Deployed",
         }
 
-    def rollback(self, proposal):
+    def rollback(self, proposal, *, before_dispatch=lambda: None):
         self.precondition(proposal)
         self.verify_artifact(self.healthy)
         response, _ = self.distribution()
@@ -543,6 +549,7 @@ class StaticTarget(ProjectTarget):
             row for row in config["Origins"]["Items"] if row["Id"] == self.connection.origin_id
         )
         origin["OriginPath"] = proposal.target_version
+        before_dispatch()
         result = self.clients["cloudfront"].update_distribution(
             Id=self.connection.distribution_id,
             IfMatch=proposal.expected_revision,

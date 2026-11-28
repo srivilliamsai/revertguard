@@ -132,6 +132,28 @@ def test_project_api_complete_owned_simulation(tmp_path, project_request):
             == "8"
         )
         assert client.get("/api/targets").json()[0]["current_version"] == "13"
+        before = client.get(path).json()
+        assert (
+            client.post(
+                "/api/projects/payments-dev/pause", json={"expected_revision": 2}
+            ).status_code
+            == 200
+        )
+        assert client.get(path).json() == before
+        assert client.get(path + "/events").json() == before["events"]
+        row = client.get(
+            "/api/dashboard/incidents", params={"project_id": "project:payments-dev"}
+        ).json()["items"][0]
+        assert row["href"] == f"/app/projects/payments-dev/workspace/incidents/{incident_id}"
+        assert (
+            client.post(
+                path + "/decision",
+                json={"decision": "approve", "action_hash": incident["proposal"]["action_hash"]},
+                headers={"Idempotency-Key": "another-request-key"},
+            ).status_code
+            == 409
+        )
+        assert client.post("/api/projects/payments-dev/local/failure").status_code == 409
 
 
 def test_saved_old_service_cannot_write_after_configuration_changes(projects, project_request):

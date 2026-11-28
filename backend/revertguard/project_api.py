@@ -103,14 +103,15 @@ def add_project_routes(app, operator, projects, recovery_factory):
 
     @app.get("/api/projects/{project_id}/recovery/incidents/{incident_id}")
     def incident(project_id: str, incident_id: str, owner: Owner) -> Incident:
-        return recovery(project_id, owner).get_incident(incident_id, owner)
+        project = projects.get(project_id, owner)
+        if project.status in {"active", "simulation"} and project.healthy_release_id:
+            return recovery_factory(project).get_incident(incident_id, owner)
+        return projects.store.recorded_incident(project, incident_id)
 
     @app.get("/api/projects/{project_id}/recovery/incidents/{incident_id}/events")
     def events(project_id: str, incident_id: str, owner: Owner, after: int = 0):
         return [
-            event
-            for event in recovery(project_id, owner).get_incident(incident_id, owner).events
-            if event.id > after
+            event for event in incident(project_id, incident_id, owner).events if event.id > after
         ]
 
     @app.post("/api/projects/{project_id}/recovery/incidents/{incident_id}/decision")

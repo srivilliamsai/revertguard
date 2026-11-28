@@ -40,7 +40,6 @@ class HarnessInvestigator:
         )
         text = ""
         terminal = None
-        self.usage = {"inputTokens": 0, "outputTokens": 0}
         stream = response["stream"]
         try:
             for event in stream:
@@ -56,8 +55,11 @@ class HarnessInvestigator:
                     raise ValueError("Harness response exceeded the output limit")
                 if "messageStop" in event:
                     terminal = event["messageStop"]["stopReason"]
-                for key in self.usage:
-                    self.usage[key] += event.get("metadata", {}).get("usage", {}).get(key, 0)
+                reported = event.get("metadata", {}).get("usage", {})
+                for key in ("inputTokens", "outputTokens"):
+                    count = reported.get(key)
+                    if type(count) is int and count >= 0:
+                        self.usage[key] = self.usage.get(key, 0) + count
         finally:
             close = getattr(stream, "close", None)
             if close:

@@ -151,8 +151,7 @@ class DynamoStore:
                 raise DomainError(503, "dashboard_busy", "Stored history is busy. Try again.")
         return records
 
-    def owner_records(self, owner, since, until, *, limit=500):
-        """Read at most 500 indexed records in ten bounded requests; never scan."""
+    def owner_index_page(self, owner, since, until, limit, anchor=None):
         args = {
             "TableName": self.table_name,
             "IndexName": "ByOwner",
@@ -161,28 +160,25 @@ class DynamoStore:
             "ExpressionAttributeValues": self.encode(
                 {":owner": owner, ":since": since, ":until": until}
             ),
-            "ProjectionExpression": "pk",
+            "ProjectionExpression": "pk, #created",
             "ScanIndexForward": False,
+            "Limit": limit,
         }
-        keys, more = [], False
-        for _ in range(10):
-            args["Limit"] = limit - len(keys)
-            result = self.client.query(**args)
-            keys.extend(self.decode(item)["pk"] for item in result.get("Items", []))
-            more = bool(result.get("LastEvaluatedKey"))
-            if not more or len(keys) >= limit:
-                break
-            args["ExclusiveStartKey"] = result["LastEvaluatedKey"]
-        return self.batch_records(keys, owner), more
-
-    def release_lock(self, incident_id):
-        try:
-            self.client.delete_item(
-                TableName=self.table_name,
-                Key=self.encode({"pk": "LOCK#checkout-dev"}),
-                ConditionExpression="incident_id = :incident AND attribute_not_exists(uncertain)",
-                ExpressionAttributeValues=self.encode({":incident": incident_id}),
+        if anchor:
+            args["ExclusiveStartKey"] = self.encode(
+                {"owner": owner, "created": anchor[0], "pk": anchor[1]}
             )
-        except ClientError as error:
-            if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
-                raise
+        result = self.client.query(**args)
+        keys = [(item["created"]["S"], item["pk"]["S"]) for item in result["Items"]]
+        end = result.get("LastEvaluatedKey")
+        return keys, (end["created"]["S"], end["pk"]["S"]) if end else None
+
+    def owner_records(self, owner, since, until, *, limit=500):
+        """Use a bounded index read for aggregate reporting."""
+        keys, anchor = [], None
+        for _ in range(10):
+            rows, anchor = self.owner_index_page(owner, since, until, limit - len(keys), anchor)
+            keys.extend(key for _, key in rows)
+            if not anchor or len(keys) >= limit:
+                break
+        return self.batch_records(keys, owner), bool(anchor)

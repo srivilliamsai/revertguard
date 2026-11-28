@@ -59,6 +59,12 @@ test('history filtering and downloads use the redacted report contract', async (
     page.getByRole('table', { name: 'Incident history' }).locator('tbody tr:not([hidden])'),
   ).toHaveCount(items.length);
   expect(items.every((row: { status: string }) => row.status === 'blocked')).toBe(true);
+  const allDates = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/dashboard/incidents' && url.searchParams.get('range') === 'all';
+  });
+  await page.getByLabel('All dates', { exact: true }).check();
+  expect((await allDates).ok()).toBe(true);
   const ready = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: 'JSON', exact: true }).click();

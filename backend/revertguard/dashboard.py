@@ -77,6 +77,10 @@ class DashboardService:
                 else [],
             )
         ]
+        if project_id and project_id.startswith("project:") and self.projects:
+            requested = project_id.removeprefix("project:")
+            if all(row["id"] != requested for row in records.projects):
+                records.projects.append(self.projects.get(requested, owner).model_dump())
         for project in records.projects:
             path = f"/app/projects/{project['id']}"
             projects.append(
@@ -105,7 +109,7 @@ class DashboardService:
             project = by_project.get(item["_project_id"])
             if not project:
                 continue
-            row = self.row(item, project, now)
+            row = self.row(item, project.id, project.name, now)
             rows.append(row)
             # Only recorded snapshots are displayed; an incident status is not a live probe.
             snapshot = item.get("deployment_snapshot")
@@ -157,7 +161,9 @@ class DashboardService:
             approval_wait_seconds=measured(row.approval_wait_seconds for row in rows),
             input_tokens=sum(input_usage) if input_usage else None,
             output_tokens=sum(output_usage) if output_usage else None,
-            usage_records=len(input_usage),
+            usage_records=sum(
+                row.input_tokens is not None or row.output_tokens is not None for row in rows
+            ),
         )
         return DashboardSnapshot(
             mode=self.mode,
@@ -197,7 +203,12 @@ class DashboardService:
             ),
         )
 
-    def row(self, item, project, now):
+    def row(self, item, project_id, project_name, now):
+        workspace = (
+            "/app"
+            if project_id == SANDBOX
+            else f"/app/projects/{project_id.removeprefix('project:')}/workspace"
+        )
         proposal = item.get("proposal") or {}
         status = item["status"]
         if status == "awaiting_approval" and proposal.get("expires_at", 0) <= now:
@@ -219,8 +230,8 @@ class DashboardService:
             origin = "unknown"
         return DashboardIncident(
             id=item["id"],
-            project_id=project.id,
-            project_name=project.name,
+            project_id=project_id,
+            project_name=project_name,
             description=redact(item.get("description", ""))[:2000],
             summary=redact(item.get("summary", ""))[:1500],
             status=status,
@@ -228,7 +239,7 @@ class DashboardService:
             created_at=item["created_at"],
             updated_at=item["updated_at"],
             origin=origin,
-            href=f"{project.workspace_href or project.href}/incidents/{item['id']}",
+            href=f"{workspace}/incidents/{item['id']}",
             from_version=proposal.get("expected_version"),
             to_version=proposal.get("target_version"),
             expires_at=proposal.get("expires_at"),
@@ -245,7 +256,9 @@ class DashboardService:
     def page(self, owner, window, project_id, status, q, cursor, limit):
         if status and status not in STATUSES:
             raise DomainError(422, "invalid_status", "Choose a valid incident status.")
-        criteria = [hashlib.sha256(owner.encode()).hexdigest(), window, project_id, status, q]
+        criteria = hashlib.sha256(
+            json.dumps([owner, window, project_id, status, q]).encode()
+        ).hexdigest()
         anchor, until = None, self.clock()
         if cursor:
             try:
@@ -259,37 +272,69 @@ class DashboardService:
                 ):
                     raise ValueError
                 anchor = tuple(data["anchor"])
-                if len(anchor) != 2 or not all(isinstance(value, str) for value in anchor):
+                if len(anchor) != 2 or not all(
+                    isinstance(value, str) and 0 < len(value) <= 512 for value in anchor
+                ):
                     raise ValueError
             except (ValueError, KeyError, TypeError, UnicodeError) as error:
                 raise DomainError(
                     400, "invalid_cursor", "Refresh the filtered incident list."
                 ) from error
-        view = self.view(owner, window, project_id, until=until)
-        rows = [
-            row
-            for row in view.incidents
-            if (not status or row.status == status)
-            and (
-                not q
-                or q.casefold() in f"{row.description} {row.project_name} {row.summary}".casefold()
+        if project_id and project_id != SANDBOX:
+            if not project_id.startswith("project:") or not self.projects:
+                raise DomainError(404, "project_not_found", "This project was not found.")
+            self.projects.get(project_id.removeprefix("project:"), owner)
+        end = datetime.fromtimestamp(until, UTC)
+        since = (
+            (end - timedelta(days=WINDOWS[window])).isoformat()
+            if window != "all"
+            else "0001-01-01T00:00:00+00:00"
+        )
+        items = []
+        last_match = None
+        search = q.casefold()
+        for _ in range(10):
+            batch, after_batch = self.source.history_batch(
+                owner, since, end.isoformat(), project_id, anchor, max(50, limit)
             )
-            and (not anchor or (row.created_at, row.id) < anchor)
-        ]
-        items = rows[:limit]
+            for key, item in batch:
+                row = self.row(item, item["_project_id"], redact(item["_project_name"]), until)
+                if status and row.status != status:
+                    continue
+                if (
+                    search
+                    and search
+                    not in f"{row.description} {row.project_name} {row.summary}".casefold()
+                ):
+                    continue
+                items.append(row)
+                if len(items) == limit:
+                    last_match = key
+                elif len(items) > limit:
+                    break
+            if len(items) > limit:
+                items.pop()
+                anchor = last_match
+                break
+            anchor = after_batch
+            if not anchor:
+                break
         next_cursor = None
-        if len(rows) > limit:
-            last = items[-1]
+        if anchor:
             next_cursor = base64.urlsafe_b64encode(
-                json.dumps(
-                    {
-                        "criteria": criteria,
-                        "until": until,
-                        "anchor": [last.created_at, last.id],
-                    }
-                ).encode()
+                json.dumps({"criteria": criteria, "until": until, "anchor": anchor}).encode()
             ).decode()
-        return DashboardIncidentPage(items=items, next_cursor=next_cursor, coverage=view.coverage)
+        return DashboardIncidentPage(
+            items=items,
+            next_cursor=next_cursor,
+            coverage=DashboardCoverage(
+                limit=limit,
+                records=len(items),
+                truncated=bool(anchor),
+                from_at=since,
+                to_at=end.isoformat(),
+            ),
+        )
 
     def refresh_health(self, owner, project_id):
         service = self.service

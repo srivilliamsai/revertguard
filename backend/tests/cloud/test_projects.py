@@ -112,7 +112,8 @@ def test_project_storage_preserves_release_version_and_namespaces_actions(aws_st
         project_service.pause(project.id, "alice", 2)
     assert scope.get(f"JOB#execute#{item.id}")["project_key"] == project.key
 
-    def rollback(proposal):
+    def rollback(proposal, *, before_dispatch):
+        before_dispatch()
         deployment.current_version = "8"
         deployment.revision = "revision8"
         deployment.health = "healthy"
@@ -126,6 +127,9 @@ def test_project_storage_preserves_release_version_and_namespaces_actions(aws_st
     assert not metadata.project_busy(project.key)
     paused = project_service.pause(project.id, "alice", 2)
     assert paused.status == "paused"
+    assert metadata.recorded_incident(paused, item.id).status == "verified"
+    with pytest.raises(DomainError):
+        metadata.recorded_incident(paused.model_copy(update={"owner": "bob"}), item.id)
     with pytest.raises(DomainError):
         service.create_incident(
             CloudIncidentCreate(target_id=project.id, description="A new deployment failed"),

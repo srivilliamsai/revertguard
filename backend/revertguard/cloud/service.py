@@ -101,6 +101,26 @@ class CloudRecoveryService:
         self.store.replace(f"INC#{item['id']}", item, item["version"])
         item["version"] += 1
 
+    def save_and_unlock(self, item):
+        """Commit the final receipt and release only this incident's lock together."""
+        self.store.transact(
+            [
+                self.store.put_op(f"INC#{item['id']}", item, item["version"]),
+                {
+                    "Delete": {
+                        "TableName": self.store.table_name,
+                        "Key": self.store.encode({"pk": f"LOCK#{self.target_id}"}),
+                        "ConditionExpression": (
+                            "attribute_not_exists(pk) OR "
+                            "(incident_id = :id AND attribute_not_exists(uncertain))"
+                        ),
+                        "ExpressionAttributeValues": self.store.encode({":id": item["id"]}),
+                    }
+                },
+            ]
+        )
+        item["version"] += 1
+
     def deployment(self):
         return self.target.snapshot()
 
@@ -193,7 +213,8 @@ class CloudRecoveryService:
             execution = ExecutionResult.model_validate(item["execution"])
             decision = self.store.get(f"DECISION#{proposal.id}")
             if (
-                not self.context_current(item)
+                item.get("cache_invalidation_pending")
+                or not self.context_current(item)
                 or item["owner"] != owner
                 or proposal.owner != owner
                 or proposal.target_id != self.target_id
@@ -246,21 +267,20 @@ class CloudRecoveryService:
                 to_version=proposal.target_version,
                 checks_passed=len(checks),
                 health_checks=checks,
-                message="Read-only reconciliation verified the alias and three AWS health checks.",
+                message=f"Read-only verification confirmed the release and {len(checks)} checks.",
             ).model_dump(),
         )
         self.event(
             item,
             "verification",
             "Recovery verified after reconciliation",
-            "Three fresh checks confirmed the approved version on a stable development alias.",
+            f"{len(checks)} fresh checks confirmed the approved version on a stable deployment.",
         )
         self.record_verified_snapshot(item, proposal, after["RevisionId"])
         try:
-            self.save(item)
+            self.save_and_unlock(item)
         except DomainError:
             return self.load(item["id"], owner)
-        self.store.release_lock(item["id"])
         return item
 
     def list_incidents(self, owner):
@@ -290,6 +310,14 @@ class CloudRecoveryService:
             snapshot = self.target.snapshot()
             item["deployment_snapshot"] = snapshot.model_dump()
             item["deployment_observed_at"] = self.now()
+            if snapshot.health == "unknown":
+                item.update(
+                    status="needs_review",
+                    summary="The running release has unknown health. Review its registration.",
+                )
+                self.event(item, "deployment", "Deployment needs review", item["summary"])
+                self.save(item)
+                return
             evidence = self.target.evidence(snapshot)
             for entry in evidence:
                 self.screen(item, self.guardrails, entry.content, f"evidence:{entry.id}")
@@ -309,7 +337,11 @@ class CloudRecoveryService:
                 evidence=[e.model_dump() for e in evidence], summary=redact(recommendation.summary)
             )
             current = self.target.snapshot()
-            if current.revision != snapshot.revision:
+            if current.health == "unknown":
+                item.update(
+                    status="needs_review", summary="The running release could not be assessed."
+                )
+            elif current.revision != snapshot.revision:
                 item.update(
                     status="needs_review", summary="Deployment changed during investigation."
                 )
@@ -479,8 +511,7 @@ class CloudRecoveryService:
             return
         if proposal.expires_at <= self.clock():
             item.update(status="expired", block_reason="Approval expired before execution began.")
-            self.save(item)
-            self.store.release_lock(incident_id)
+            self.save_and_unlock(item)
             return
         record["consumed"] = True
         self.event(
@@ -507,8 +538,9 @@ class CloudRecoveryService:
         except DomainError:
             return
         item["version"] += 1
-        definite = False
+        release_lock = False
         dispatched = False
+        acknowledged = False
         try:
             validate_proposal(
                 proposal, self.settings, item["owner"], self.clock(), self.target.snapshot()
@@ -521,9 +553,32 @@ class CloudRecoveryService:
                 raise DomainError(
                     410, "approval_expired", "Approval expired before alias dispatch."
                 )
-            dispatched = True
-            result = self.target.rollback(proposal)
-            definite = True
+
+            def before_dispatch():
+                nonlocal dispatched
+                if self.connected and self.target.project.connection.kind == "cloudfront":
+                    item["cache_invalidation_pending"] = True
+                item["execution"] = ExecutionResult(
+                    verified=False,
+                    from_version=proposal.expected_version,
+                    to_version=proposal.target_version,
+                    checks_passed=0,
+                    health_checks=[],
+                    message="Dispatch outcome is uncertain. Read-only reconciliation is required.",
+                ).model_dump()
+                # Keep a durable receipt even if the worker stops immediately after the write.
+                self.save(item)
+                if proposal.expires_at <= self.clock():
+                    raise DomainError(410, "approval_expired", "Approval expired before dispatch.")
+                dispatched = True
+
+            result = self.target.rollback(proposal, before_dispatch=before_dispatch)
+            acknowledged = True
+            item.pop("cache_invalidation_pending", None)
+            item["execution"]["message"] = (
+                "Provider accepted the rollback. Verification is pending."
+            )
+            self.save(item)
             current = self.target.alias()
             checks = self.target.checks(self.settings.alias)
             stable = self.target.alias()
@@ -546,7 +601,7 @@ class CloudRecoveryService:
                     to_version=proposal.target_version,
                     checks_passed=sum(c["passed"] for c in checks),
                     health_checks=checks,
-                    message="Alias revision and three AWS health checks verified."
+                    message=f"Deployment revision and {len(checks)} health checks verified."
                     if verified
                     else "Verification failed; review the current deployment.",
                 ).model_dump(),
@@ -557,55 +612,60 @@ class CloudRecoveryService:
                 "Recovery verified" if verified else "Review required",
                 item["summary"],
             )
+            release_lock = verified
             if verified:
                 self.record_verified_snapshot(item, proposal, stable["RevisionId"])
-        except DomainError as error:
-            definite = not dispatched
-            item.update(
-                status="needs_review"
-                if dispatched
-                else "expired"
-                if error.code == "approval_expired"
-                else "blocked",
-                block_reason=error.detail,
+        except Exception as error:
+            # Only the primary deployment write can definitively reject a dispatched operation.
+            rejected = (
+                not acknowledged
+                and isinstance(error, ClientError)
+                and error.operation_name
+                in {"UpdateAlias", "UpdateService", "CreateDeployment", "UpdateDistribution"}
+                and error.response["Error"]["Code"]
+                in {
+                    "PreconditionFailedException",
+                    "PreconditionFailed",
+                    "InvalidIfMatchVersion",
+                    "AccessDenied",
+                    "ResourceConflictException",
+                    "AccessDeniedException",
+                    "ResourceNotFoundException",
+                    "InvalidParameterValueException",
+                }
             )
-            self.event(item, "policy", "Execution blocked", error.detail)
-        except ClientError as error:
-            definite = not dispatched or error.response["Error"]["Code"] in {
-                "PreconditionFailedException",
-                "ResourceConflictException",
-                "AccessDeniedException",
-                "ResourceNotFoundException",
-                "InvalidParameterValueException",
-            }
-            item.update(
-                status="blocked" if definite else "needs_review",
-                summary="AWS rejected the change. Investigate again."
-                if definite
-                else "Execution outcome is uncertain. Reconcile state; do not retry the change.",
-            )
-            self.event(item, "error", "Execution stopped", item["summary"])
-        except Exception:
-            definite = not dispatched
-            item.update(
-                status="needs_review",
-                summary="Execution stopped before alias dispatch. Investigate again."
-                if definite
-                else "Execution outcome is uncertain. Reconcile state; do not retry the change.",
-            )
-            self.event(item, "error", "Read-only reconciliation required", item["summary"])
-        if dispatched and not definite and not item.get("execution"):
-            item["execution"] = ExecutionResult(
-                verified=False,
-                from_version=proposal.expected_version,
-                to_version=proposal.target_version,
-                checks_passed=0,
-                health_checks=[],
-                message=(
-                    "Dispatch outcome is uncertain. No write will be retried; "
-                    "read-only reconciliation is required."
-                ),
-            ).model_dump()
-        self.save(item)
-        if definite:
-            self.store.release_lock(incident_id)
+            release_lock = not dispatched or rejected
+            if not release_lock:
+                message = (
+                    "The website rollback and cache invalidation need operator verification."
+                    if item.get("cache_invalidation_pending")
+                    else item["execution"]["message"]
+                )
+                item.update(status="needs_review", summary=message)
+                self.event(
+                    item, "verification", "Read-only reconciliation required", item["summary"]
+                )
+            else:
+                item.pop("execution", None)
+                item.pop("cache_invalidation_pending", None)
+                if isinstance(error, DomainError):
+                    item.update(
+                        status="expired" if error.code == "approval_expired" else "blocked",
+                        block_reason=error.detail,
+                        summary=error.detail,
+                    )
+                elif isinstance(error, ClientError):
+                    item.update(
+                        status="blocked",
+                        summary="AWS rejected the operation before the deployment changed.",
+                    )
+                else:
+                    item.update(
+                        status="needs_review",
+                        summary="Execution stopped before deployment dispatch.",
+                    )
+                self.event(item, "error", "Execution stopped", item["summary"])
+        if release_lock:
+            self.save_and_unlock(item)
+        else:
+            self.save(item)

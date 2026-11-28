@@ -117,8 +117,9 @@ class AWSTarget:
             ),
         ]
 
-    def rollback(self, proposal):
+    def rollback(self, proposal, *, before_dispatch=lambda: None):
         # The injected mutation client has SDK retries disabled: unknown writes are reconciled.
+        before_dispatch()
         return self.lambda_client.update_alias(
             FunctionName=self.settings.function_name,
             Name=self.settings.alias,

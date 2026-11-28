@@ -44,7 +44,8 @@ def recovery(aws_store):
         for i in ("deployment", "errors", "runbook")
     ]
 
-    def rollback(proposal):
+    def rollback(proposal, *, before_dispatch):
+        before_dispatch()
         deployment.current_version = proposal.target_version
         deployment.revision = "revision-3"
         deployment.health = "healthy"
@@ -311,7 +312,12 @@ def test_ambiguous_alias_write_is_never_retried_and_retains_target_lock(recovery
     service, target, _, _ = recovery
     item = investigated(service)
     approve(service, item)
-    target.rollback.side_effect = TimeoutError("response lost")
+
+    def timeout(proposal, *, before_dispatch):
+        before_dispatch()
+        raise TimeoutError("response lost")
+
+    target.rollback.side_effect = timeout
     service.execute(item.id)
     service.execute(item.id)
     assert target.rollback.call_count == 1
@@ -448,7 +454,8 @@ def test_uncertain_completed_write_is_reconciled_without_dispatching_again(recov
     item = investigated(service)
     approve(service, item)
 
-    def committed_but_response_lost(proposal):
+    def committed_but_response_lost(proposal, *, before_dispatch):
+        before_dispatch()
         deployment.current_version = proposal.target_version
         deployment.revision = "revision-after-unknown-write"
         deployment.health = "healthy"
@@ -483,8 +490,8 @@ def test_verification_exception_after_write_keeps_the_target_locked(recovery):
     approve(service, item)
     original = target.rollback.side_effect
 
-    def update_then_lose_verification(proposal):
-        response = original(proposal)
+    def update_then_lose_verification(proposal, *, before_dispatch):
+        response = original(proposal, before_dispatch=before_dispatch)
         target.alias.side_effect = TimeoutError("Verification response lost")
         return response
 
@@ -508,11 +515,108 @@ def test_aws_rejection_and_uncertain_error_are_not_retried(code, status, recover
     service, target, _, _ = recovery
     item = investigated(service)
     approve(service, item)
-    target.rollback.side_effect = ClientError(
-        {"Error": {"Code": code, "Message": "test"}}, "UpdateAlias"
-    )
+
+    def reject(proposal, *, before_dispatch):
+        before_dispatch()
+        raise ClientError({"Error": {"Code": code, "Message": "test"}}, "UpdateAlias")
+
+    target.rollback.side_effect = reject
     service.execute(item.id)
     assert service.load(item.id)["status"] == status
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+
+
+@pytest.mark.parametrize("followup", ["GetAlias", "DescribeServices"])
+def test_denied_read_after_write_retains_receipt_and_reconciles_once(recovery, followup):
+    from botocore.exceptions import ClientError
+
+    service, target, _, deployment = recovery
+    item = investigated(service)
+    approve(service, item)
+    alias = target.alias.side_effect
+    denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, followup)
+
+    def update(proposal, *, before_dispatch):
+        before_dispatch()
+        assert service.load(item.id)["execution"]["verified"] is False
+        deployment.current_version = proposal.target_version
+        deployment.revision = "updated"
+        target.alias.side_effect = denied
+        if followup == "DescribeServices":
+            raise denied  # The adapter's own follow-up read, before rollback() returns.
+        return {"FunctionVersion": proposal.target_version, "RevisionId": "updated"}
+
+    target.rollback.side_effect = update
+    service.execute(item.id)
+    stored = service.get_incident(item.id, item.owner)
+    assert stored.status == "needs_review" and stored.execution.to_version == "1"
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == item.id
+    target.alias.side_effect = alias
+    assert service.get_incident(item.id, item.owner).status == "verified"
+    service.execute(item.id)
+    assert target.rollback.call_count == 1
+    assert not service.store.get("LOCK#checkout-dev")
+
+
+@pytest.mark.parametrize("when", ["initial", "recheck"])
+def test_unmeasured_deployment_requires_review(recovery, when):
+    service, target, _, deployment = recovery
+    unknown = deployment.model_copy(update={"health": "unknown"})
+    target.snapshot.side_effect = [unknown] if when == "initial" else [deployment, unknown]
+    item = investigated(service)
+    assert item.status == "needs_review" and item.proposal is None
+    if when == "initial":
+        service.investigator.recommend.assert_not_called()
+    target.rollback.assert_not_called()
+
+
+def test_provider_preflight_rejection_leaves_no_receipt_or_lock(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    target.rollback.side_effect = DomainError(409, "stale_deployment", "Deployment changed.")
+    service.execute(item.id)
+    record = service.load(item.id)
+    assert record["status"] == "blocked" and not record.get("execution")
+    assert not service.store.get("LOCK#checkout-dev")
+
+
+def test_incomplete_website_dispatch_keeps_manual_review_even_if_probes_settle(recovery):
+    from botocore.exceptions import ClientError
+
+    service, target, _, deployment = recovery
+    from types import SimpleNamespace
+
+    config = SimpleNamespace(
+        **(service.settings.model_dump() | {"project_key": "website", "project_revision": 2})
+    )
+    target.project.connection.kind = "cloudfront"
+    target.project.health_checks = [SimpleNamespace(name=name) for name in service.check_names]
+    target.control_checks.return_value = target.checks("1")
+    service = CloudRecoveryService(
+        config,
+        service.store,
+        target,
+        service.guardrails,
+        service.investigator,
+        service.clock,
+        request_guardrails=service.request_guardrails,
+    )
+    item = investigated(service)
+    approve(service, item)
+
+    def partial(proposal, *, before_dispatch):
+        before_dispatch()
+        deployment.current_version = proposal.target_version
+        deployment.revision = "new"
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "CreateInvalidation")
+
+    target.rollback.side_effect = partial
+    service.execute(item.id)
+    assert service.get_incident(item.id, item.owner).status == "needs_review"
+    assert service.load(item.id)["cache_invalidation_pending"]
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == item.id
     service.execute(item.id)
     assert target.rollback.call_count == 1
 

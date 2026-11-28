@@ -124,6 +124,29 @@ def test_stream_uses_only_final_message_and_does_not_forward_override_fields():
     assert agent.usage == {"inputTokens": 10, "outputTokens": 20}
 
 
+@pytest.mark.parametrize(
+    "reports,expected",
+    [
+        ([], {}),
+        ([{"outputTokens": 0}], {"outputTokens": 0}),
+        ([{"inputTokens": 2}, {"inputTokens": 3}], {"inputTokens": 5}),
+    ],
+)
+def test_stream_preserves_unknown_and_measured_token_counts(reports, expected):
+    client = Mock()
+    answer = json.dumps({"action": "no_action", "summary": "Healthy", "evidence_ids": []})
+    client.invoke_harness.return_value = {
+        "stream": [
+            {"contentBlockDelta": {"delta": {"text": answer}}},
+            {"messageStop": {"stopReason": "end_turn"}},
+            *[{"metadata": {"usage": usage}} for usage in reports],
+        ]
+    }
+    agent = HarnessInvestigator(client, settings().harness_arn)
+    agent.recommend("Check health", Deployment(revision="r"), [])
+    assert agent.usage == expected
+
+
 def test_failed_invocation_does_not_report_previous_session_usage():
     client = Mock()
     agent = HarnessInvestigator(client, settings().harness_arn)

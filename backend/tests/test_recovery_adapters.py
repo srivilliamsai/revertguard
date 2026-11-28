@@ -298,6 +298,32 @@ def test_static_rollback_changes_only_origin_path_and_invalidates_cached_content
     assert cdn.update_distribution.call_count == 1
 
 
+@pytest.mark.parametrize(
+    "registered,ready,expected,calls",
+    [
+        (False, True, "unknown", 0),
+        (True, False, "unknown", 0),
+        (True, True, "failing", 3),
+    ],
+)
+def test_http_snapshots_distinguish_skipped_checks_from_failures(
+    registered, ready, expected, calls
+):
+    project = project_for("ecs")
+    healthy, running = release_for(project), release_for(project, "9")
+    probe = Mock(return_value=False)
+    target = ADAPTERS["ecs"](
+        project, healthy, [healthy, running] if registered else [healthy], {}, http_probe=probe
+    )
+    target.alias = lambda: {
+        "FunctionVersion": running.version,
+        "RevisionId": "r9",
+        "DeploymentReady": ready,
+    }
+    assert target.snapshot().health == expected
+    assert probe.call_count == calls
+
+
 def test_nonrunning_http_baseline_is_not_represented_as_fresh_health_checks():
     project = project_for("ecs")
     release = release_for(project)

@@ -171,3 +171,17 @@ Fresh health and business checks verify the resulting release. A lost AWS respon
 does not trigger a retry of the write. Authenticated read-only reconciliation can
 verify the approved desired state later, while preserving the original uncertain
 execution and audit events.
+
+### Reading results after a pause
+
+Open an incident from Dashboard history to review its recorded evidence and activity
+after pausing a connection. A paused connection accepts no new investigations or
+rollback decisions. Use **All dates** to find incidents outside the reporting period.
+
+For HTTP health checks, an unfamiliar running release or an unsettled deployment
+has unknown health. RevertGuard directs the investigation to review before proposing
+a rollback. If a provider accepts a rollback and a verification read fails, the
+executor retains the receipt and target lock. An authenticated read can verify the
+approved release after the provider and checks are available. If website cache
+invalidation was interrupted, an operator must inspect the distribution and cache
+state before resolving the incident.

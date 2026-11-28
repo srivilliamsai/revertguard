@@ -40,9 +40,16 @@ test('owned project setup, release history, failure signal and approved recovery
   await expect(page.getByText('Healthy state restored.', { exact: true })).toBeVisible();
   await expect(page.getByText('v9 to v8 · 3 checks passed', { exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const recordedUrl = page.url();
   await page.getByRole('link', { name: 'Manage project connection', exact: true }).click();
   await page.getByRole('button', { name: 'Pause connection', exact: true }).click();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await page.goto(recordedUrl);
+  await expect(page.getByRole('heading', { name: 'Recorded incident' })).toBeVisible();
+  await expect(page.getByText('Healthy state restored.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve rollback' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New investigation' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Manage project connection' }).click();
   await page.getByRole('button', { name: 'Resume connection', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Simulate failed deployment', exact: true }),

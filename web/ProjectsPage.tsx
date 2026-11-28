@@ -54,6 +54,7 @@ export default function ProjectsPage({
       await Promise.all([
         query.invalidateQueries({ queryKey: ['projects'] }),
         query.invalidateQueries({ queryKey: ['project-releases', projectId] }),
+        query.invalidateQueries({ queryKey: ['workspace-connection', session?.owner, projectId] }),
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save. Please try again.');

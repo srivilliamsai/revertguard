@@ -99,3 +99,39 @@ def test_reporting_rejects_other_owner_and_changed_filter_cursor(aws_store):
     with pytest.raises(DomainError):
         view.page("bob", "7d", None, None, "", page.next_cursor, 1)
     assert not json.loads(view.report("bob", "7d", None, "json"))["incidents"]
+
+
+def test_indexed_history_resumes_across_tied_timestamps_and_metadata(aws_store):
+    for n in range(55):
+        write(aws_store, f"{n:03}")
+    aws_store.put_new(
+        "PROJECT#old",
+        {"owner": "alice", "id": "old", "name": "Archive", "created_at": "2020-01-01"},
+    )
+    aws_store.put_new(
+        "PROJECTDATA#old#INC#archive",
+        {
+            "owner": "alice",
+            "id": "archive",
+            "created_at": "2020-02-01",
+            "updated_at": "2020-02-01",
+            "status": "verified",
+            "usage": {"outputTokens": 0},
+        },
+    )
+    write(aws_store, "other", owner="bob")
+    service = DashboardService(
+        CloudDashboardSource(aws_store, 10), Mock(), mode="cloud", clock=lambda: 1795824001
+    )
+    ids, cursor = [], None
+    for _ in range(8):
+        page = service.page("alice", "all", None, None, "", cursor, 10)
+        ids.extend(row.id for row in page.items)
+        cursor = page.next_cursor
+        if not cursor:
+            break
+    assert len(ids) == len(set(ids)) == 56
+    assert ids[-1] == "archive" and "other" not in ids
+    archive = service.page("alice", "all", None, None, "Archive", None, 10).items[0]
+    assert archive.href == "/app/projects/old/workspace/incidents/archive"
+    assert archive.input_tokens is None and archive.output_tokens == 0

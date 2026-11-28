@@ -27,7 +27,7 @@ def add_dashboard_routes(app, operator, dashboard):
     @app.get("/api/dashboard/incidents")
     def incidents(
         owner: Owner,
-        window: Annotated[DashboardRange, Query(alias="range")] = "7d",
+        window: Annotated[DashboardRange | Literal["all"], Query(alias="range")] = "7d",
         project_id: str | None = Query(default=None, max_length=64),
         status: str | None = Query(default=None, max_length=32),
         q: str = Query(default="", max_length=200),

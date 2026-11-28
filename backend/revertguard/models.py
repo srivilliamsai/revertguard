@@ -60,7 +60,7 @@ class Deployment(StrictModel):
     current_version: str = "13"
     healthy_version: str = "12"
     revision: str
-    health: Literal["healthy", "failing", "dependency_failure"] = "failing"
+    health: Literal["healthy", "failing", "dependency_failure", "unknown"] = "failing"
     scenario: Scenario = Scenario.REGRESSION
 
 

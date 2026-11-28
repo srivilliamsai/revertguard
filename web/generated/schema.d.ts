@@ -845,7 +845,7 @@ export interface components {
              * @default failing
              * @enum {string}
              */
-            health: "healthy" | "failing" | "dependency_failure";
+            health: "healthy" | "failing" | "dependency_failure" | "unknown";
             /** @default regression */
             scenario: components["schemas"]["Scenario"];
         };
@@ -2163,7 +2163,7 @@ export interface operations {
     incidents_api_dashboard_incidents_get: {
         parameters: {
             query?: {
-                range?: "24h" | "7d" | "30d";
+                range?: ("24h" | "7d" | "30d") | "all";
                 project_id?: string | null;
                 status?: string | null;
                 q?: string;
