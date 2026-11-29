@@ -5,6 +5,7 @@ an operator to approve. It connects deployment state, application errors and an 
 runbook to a specific healthy release, then verifies the service after recovery.
 
 [Open RevertGuard](https://d2djp5uky1a2hf.cloudfront.net) ·
+[Read the user manual](docs/USER-MANUAL.md) ·
 [View recorded evidence](https://d2djp5uky1a2hf.cloudfront.net/proof)
 
 ## How recovery works
@@ -47,7 +48,7 @@ deployment guard required by ECS and CodeDeploy.
 
 ## Use the application
 
-Cloud access requires a configured Cognito operator account. After sign-in:
+Cloud workspace access requires a Cognito account approved by the owner. When registration is open, five new users can create accounts, verify their email and enroll an authenticator. Existing operators use **Sign in**. After approval and sign-in:
 
 - **Dashboard** shows recorded service health, pending decisions and incident history,
   with search and ten records per page. Choose **All dates** in incident history to

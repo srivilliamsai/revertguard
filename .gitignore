@@ -27,8 +27,8 @@ id_rsa
 id_ed25519
 playwright/.auth/
 .auth/
-/storage-state*.json
-/auth-state*.json
+storage-state*.json
+auth-state*.json
 *.har
 
 # Runtime databases, caches and generated test output.
@@ -72,10 +72,28 @@ cdk.out/
 .cloud-build/
 infra/outputs*.json
 cdk-outputs*.json
-/cdk.context.json
-/*-connection-plan.json
+cdk.context.json
+*-connection-plan.json
+/*.template.json
+/*.assets.json
 
-# Public documentation allowlist. Review new guides before adding them here.
+# Supported project scripts. Put local rollout and scratch scripts in .cloud-build/.
+/scripts/*
+!/scripts/check-public-evidence.py
+!/scripts/cloud-build.py
+!/scripts/cloud-deploy.py
+!/scripts/cloud-sandbox.py
+!/scripts/cloud-synth.mjs
+!/scripts/deployment-guard.py
+!/scripts/dev.mjs
+!/scripts/prepare-proof.py
+/local-*
+/scratch-*
+
+# Public documentation allowlist.
+/*.md
+!/README.md
+!/DESIGN.md
 /docs/*
 !/docs/ARCHITECTURE.md
 !/docs/AWS-MIGRATION.md
@@ -83,6 +101,7 @@ cdk-outputs*.json
 !/docs/DEVELOPMENT.md
 !/docs/REFERENCES.md
 !/docs/RULES.md
+!/docs/USER-MANUAL.md
 
 # Assistant settings and local maintainer tools.
 .agents/
@@ -102,35 +121,20 @@ codex.md
 /CODEX*
 /codex*
 
-# Internal plans, task notes and completion reports.
+# Internal plans, drafts and generated release archives.
 /plans/
 /reports/
 /notes/
+/drafts/
 /scratch/
 /tmp/
-/PLAN.md
-/PLANS.md
-/TODO.md
-/TASKS.md
-/PROGRESS.md
-/PROJECT_STATUS.md
-/PROJECT_LOG*.md
-/IMPLEMENTATION.md
-/VERIFICATION.md
-/DELIVERY*.md
+/[Cc]ompletion*
 /COMPLETION*
-/plan.md
-/plans.md
-/todo.md
-/tasks.md
-/progress.md
-/completion*
-/*-plan.md
-/*-report.md
-/*-handoff.md
-/*-PLAN.md
-/*-REPORT.md
-/*-HANDOFF.md
+[Cc]ompletion[-_]*
+COMPLETION[-_]*
+/*.zip
+/*.tar.gz
+/*.tgz
 
 # Editor and operating-system files.
 .idea/

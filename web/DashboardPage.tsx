@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCheck,
+  ChevronDown,
   FolderGit2,
   LockKeyhole,
   RefreshCw,
@@ -19,6 +20,7 @@ import { statusLabels, type Session } from './types';
 import type { components } from './generated/schema';
 import s from './Dashboard.module.css';
 import StatusBadge from './StatusBadge';
+import { Dropdown, DropdownPanel } from './Dropdown';
 
 type Snapshot = components['schemas']['DashboardSnapshot'];
 type Incident = components['schemas']['DashboardIncident'];
@@ -26,6 +28,15 @@ type IncidentPage = components['schemas']['DashboardIncidentPage'];
 type Project = components['schemas']['DashboardProject'];
 type Window = '24h' | '7d' | '30d';
 type Filters = { range: Window; project: string; status: string; q: string };
+const periods = [
+  { value: '24h', label: 'Last 24 hours' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+] as const;
+const outcomes = [
+  { value: '', label: 'All outcomes' },
+  ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+];
 
 function age(value: string | null | undefined, now: number) {
   if (!value) return 'No recorded check';
@@ -72,6 +83,9 @@ export default function DashboardPage({
   const [downloading, setDownloading] = useState(false);
   const [projectOptions, setProjectOptions] = useState<Project[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+  const exportPanelId = useId();
+  const closeExport = useCallback(() => setExportOpen(false), []);
   const base = new URLSearchParams({ range: filters.range });
   if (filters.project) base.set('project_id', filters.project);
   const dashboard = useQuery({
@@ -122,6 +136,8 @@ export default function DashboardPage({
     }
   }
   async function download(format: 'json' | 'csv') {
+    exportTrigger.current?.focus({ preventScroll: true });
+    closeExport();
     setDownloading(true);
     setError('');
     try {
@@ -137,7 +153,6 @@ export default function DashboardPage({
       setNotice(
         `Downloaded the ${format.toUpperCase()} report for the selected period and project.`,
       );
-      setExportOpen(false);
     } catch {
       setError('Unable to download the report. Try again.');
     } finally {
@@ -196,42 +211,73 @@ export default function DashboardPage({
       </header>
       <div className={s.toolbar}>
         <div className={s.filters}>
-          <label>
-            Period
-            <select
-              value={filters.range}
-              onChange={(e) => filter({ range: e.target.value as Window })}
-            >
-              <option value="24h">Last 24 hours</option>
-              <option value="7d">Last 7 days</option>
-              <option value="30d">Last 30 days</option>
-            </select>
-          </label>
-          <label>
-            Project
-            <select value={filters.project} onChange={(e) => filter({ project: e.target.value })}>
-              <option value="">All projects</option>
-              {projectOptions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Dropdown
+            label="Period"
+            value={filters.range}
+            options={periods}
+            onChange={(range) => filter({ range })}
+          />
+          <Dropdown
+            label="Project"
+            value={filters.project}
+            options={[
+              { value: '', label: 'All projects' },
+              ...projectOptions.map((project) => ({ value: project.id, label: project.name })),
+            ]}
+            onChange={(project) => filter({ project })}
+          />
         </div>
         <div className={s.exportActions}>
-          <div className={s.exportMenu}>
+          <div
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) closeExport();
+            }}
+            onKeyDown={(event) => {
+              if (!exportOpen) return;
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                exportTrigger.current?.focus({ preventScroll: true });
+                closeExport();
+              }
+              if (event.key === 'Tab') {
+                const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+                const index = buttons.findIndex((button) => button === event.target);
+                const next = buttons[index + (event.shiftKey ? -1 : 1)];
+                if (next) {
+                  event.preventDefault();
+                  next.focus({ preventScroll: true });
+                }
+              }
+            }}
+          >
             <button
+              ref={exportTrigger}
               className={s.secondary}
-              disabled={!data || downloading}
+              disabled={!data}
+              aria-disabled={downloading || undefined}
               aria-expanded={exportOpen}
-              onClick={() => setExportOpen(!exportOpen)}
+              aria-controls={exportOpen ? exportPanelId : undefined}
+              onClick={() => {
+                if (downloading) return;
+                exportTrigger.current?.focus({ preventScroll: true });
+                setExportOpen(!exportOpen);
+              }}
             >
-              <ArrowDownToLine size={15} aria-hidden="true" />{' '}
+              <ArrowDownToLine className={s.exportIcon} size={15} aria-hidden="true" />
               {downloading ? 'Exporting…' : 'Export'}
+              <ChevronDown className={s.disclosureArrow} size={16} aria-hidden="true" />
             </button>
             {exportOpen && (
-              <div className={s.exportPanel}>
+              <DropdownPanel
+                id={exportPanelId}
+                role="group"
+                aria-label="Export formats"
+                anchor={exportTrigger}
+                align="end"
+                minWidth={280}
+                className={s.exportPanel}
+                onDismiss={closeExport}
+              >
                 <p>
                   Selected period and project. Status and search filters do not apply. Free text,
                   logs and approval data are excluded.
@@ -250,7 +296,7 @@ export default function DashboardPage({
                 >
                   JSON
                 </button>
-              </div>
+              </DropdownPanel>
             )}
           </div>
           <button
@@ -428,21 +474,13 @@ export default function DashboardPage({
                 />
                 All dates
               </label>
-              <label className={s.statusFilter}>
-                Status
-                <select
-                  aria-label="Status"
-                  value={filters.status}
-                  onChange={(e) => filter({ status: e.target.value })}
-                >
-                  <option value="">All outcomes</option>
-                  {Object.entries(statusLabels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Dropdown
+                label="Status"
+                value={filters.status}
+                options={outcomes}
+                className={s.statusFilter}
+                onChange={(status) => filter({ status })}
+              />
             </div>
             {history.isError ? (
               <p role="alert" className={s.error}>
@@ -795,6 +833,7 @@ function IncidentRow({ row }: { row: Incident }) {
             onClick={() => setExpanded(!expanded)}
           >
             Recorded details
+            <ChevronDown className={s.disclosureArrow} size={16} aria-hidden="true" />
           </button>
         </td>
       </tr>

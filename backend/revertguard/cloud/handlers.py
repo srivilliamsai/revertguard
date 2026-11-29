@@ -53,6 +53,19 @@ def service():
     )
 
 
+def registration_status():
+    if os.environ.get("PUBLIC_REGISTRATION") != "open":
+        return "closed"
+    row = client("dynamodb").get_item(
+        TableName=os.environ["REGISTRATION_TABLE"],
+        Key={"pk": {"S": "SIGNUPS#" + os.environ["REVERTGUARD_USER_POOL_ID"]}},
+        ProjectionExpression="#used",
+        ExpressionAttributeNames={"#used": "used"},
+        ConsistentRead=True,
+    )
+    return "full" if int(row.get("Item", {}).get("used", {"N": "0"})["N"]) >= 5 else "open"
+
+
 @lru_cache
 def application():
     factory = project_factory()
@@ -62,6 +75,7 @@ def application():
             service=service(),
             projects=factory.projects,
             recovery_factory=factory,
+            registration_status=registration_status,
         ),
         lifespan="off",
     )

@@ -1,6 +1,13 @@
 export type RuntimeConfig =
   | { mode: 'local' }
-  | { mode: 'cloud'; authority: string; clientId: string; authDomain: string; region: string };
+  | {
+      mode: 'cloud';
+      authority: string;
+      clientId: string;
+      authDomain: string;
+      region: string;
+      registration?: 'open' | 'closed';
+    };
 
 export let runtime: RuntimeConfig = { mode: 'local' };
 

@@ -4,11 +4,14 @@ import type { UserManager } from 'oidc-client-ts';
 let manager: UserManager | undefined;
 let callback: Promise<string> | undefined;
 
-async function getManager() {
+async function getManager(signup = false) {
   if (runtime.mode !== 'cloud') throw new Error('Cloud authentication is unavailable');
-  if (!manager) {
+  if (!manager || signup) {
     const { UserManager, WebStorageStateStore } = await import('oidc-client-ts');
-    manager = new UserManager({
+    const auth = new UserManager({
+      ...(signup
+        ? { metadataSeed: { authorization_endpoint: runtime.authDomain + '/signup' } }
+        : {}),
       authority: runtime.authority,
       client_id: runtime.clientId,
       redirect_uri: `${window.location.origin}/auth/callback`,
@@ -19,6 +22,8 @@ async function getManager() {
       userStore: new WebStorageStateStore({ store: window.sessionStorage }),
       stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
     });
+    if (signup) return auth;
+    manager = auth;
   }
   return manager;
 }
@@ -50,9 +55,20 @@ export function appReturnPath(value: unknown): string {
   }
 }
 
-export async function beginCloudSignIn(returnTo?: string) {
+export async function beginCloudSignIn(
+  returnTo?: string,
+  intent: 'signin' | 'signup' | 'reauth' = 'signin',
+) {
+  const signup = intent === 'signup';
+  if (signup && (runtime.mode !== 'cloud' || runtime.registration !== 'open'))
+    throw new Error('Public registration is closed.');
   callback = undefined;
-  await (await getManager()).signinRedirect({ state: { returnTo: appReturnPath(returnTo) } });
+  await (
+    await getManager(signup)
+  ).signinRedirect({
+    state: { returnTo: appReturnPath(returnTo) },
+    ...(intent === 'reauth' ? { prompt: 'login' } : {}),
+  });
 }
 
 export function finishCloudSignIn() {

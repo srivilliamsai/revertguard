@@ -3,6 +3,7 @@ import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { operatorApi, operatorPost } from './session';
 import { runtime } from './runtime';
+import { Dropdown } from './Dropdown';
 import type { Session } from './types';
 import {
   connectionFields,
@@ -14,6 +15,16 @@ import {
 } from './projects';
 import s from './App.module.css';
 import p from './Projects.module.css';
+
+const platforms = (Object.keys(providerNames) as Provider[]).map((value) => ({
+  value,
+  label: providerNames[value],
+}));
+const environments = [
+  { value: 'development', label: 'Development' },
+  { value: 'staging', label: 'Staging' },
+] as const;
+type Environment = (typeof environments)[number]['value'];
 
 export default function ProjectsPage({
   session,
@@ -31,6 +42,7 @@ export default function ProjectsPage({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [provider, setProvider] = useState<Provider>('lambda');
+  const [environment, setEnvironment] = useState<Environment>('development');
   const [healthOpen, setHealthOpen] = useState(false);
   const [signalsOpen, setSignalsOpen] = useState(false);
   const [setupSteps, setSetupSteps] = useState<string[]>([]);
@@ -159,7 +171,13 @@ export default function ProjectsPage({
           </p>
         </div>
         {!projectId && (
-          <button className={s.button} onClick={() => setCreating(!creating)}>
+          <button
+            className={s.button}
+            onClick={() => {
+              if (!creating) setEnvironment('development');
+              setCreating(!creating);
+            }}
+          >
             {creating ? 'Close form' : 'Connect project'}
           </button>
         )}
@@ -211,20 +229,13 @@ export default function ProjectsPage({
             <fieldset className={p.group}>
               <legend>Deployment</legend>
               <div className={p.columns}>
-                <div className={p.field}>
-                  <label htmlFor="connection-kind">Deployment platform</label>
-                  <select
-                    id="connection-kind"
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value as Provider)}
-                  >
-                    {Object.entries(providerNames).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Dropdown
+                  className={p.dropdown}
+                  label="Deployment platform"
+                  value={provider}
+                  options={platforms}
+                  onChange={setProvider}
+                />
                 <Field
                   label="AWS account ID"
                   name="account_id"
@@ -233,13 +244,14 @@ export default function ProjectsPage({
                   required
                 />
                 <Field label="AWS region" name="region" defaultValue="us-east-1" required />
-                <div className={p.field}>
-                  <label htmlFor="environment">Environment</label>
-                  <select id="environment" name="environment">
-                    <option value="development">Development</option>
-                    <option value="staging">Staging</option>
-                  </select>
-                </div>
+                <Dropdown
+                  className={p.dropdown}
+                  name="environment"
+                  label="Environment"
+                  value={environment}
+                  options={environments}
+                  onChange={setEnvironment}
+                />
                 {connectionFields[provider].map((field) => (
                   <Field
                     key={`${provider}-${field.key}`}

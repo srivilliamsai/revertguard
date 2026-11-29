@@ -272,21 +272,13 @@
   border-bottom: 1px solid #e6ded2;
 }
 .stressCases summary {
-  display: flex;
-  justify-content: space-between;
   gap: 15px;
   padding: 18px 0;
   cursor: pointer;
   font-size: 14px;
 }
-.stressCases summary > span:first-child::before {
-  content: '+';
-  font-family: var(--font-geistmono);
-  margin-right: 13px;
-  color: #8b7a65;
-}
-.stressCases details[open] summary > span:first-child::before {
-  content: '−';
+.stressCases summary > span:first-child {
+  flex: 1;
 }
 .stressCases details > div {
   padding: 0 25px 23px;
@@ -413,8 +405,7 @@
 }
 .architecture li > span,
 .storyGrid span,
-.stressCases p strong,
-.stressCases summary > span:first-child::before {
+.stressCases p strong {
   color: #706457;
 }
 @media (max-width: 760px) {

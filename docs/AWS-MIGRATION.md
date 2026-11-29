@@ -83,9 +83,9 @@ request-screening settings fail closed.
 
 ## Configure an operator and demonstrate recovery
 
-Create the intended Cognito operator, add it to the `operators` group, and complete
-password setup and authenticator enrollment privately. There is no public cloud
-self-registration or built-in shared password.
+The owner grants access through the Cognito `operators` group. Operators complete
+password setup and authenticator enrollment privately. During the five-account
+rollout, use the registration and approval procedure below.
 
 For an explicitly approved isolated development drill, `npm run cloud:seed -- --profile
 revertguard-deploy` publishes a failing fixture and changes only the checkout sandbox's
@@ -97,6 +97,19 @@ Automatic checkout failure signals require an exact configured Cognito owner thr
 `AutomaticIncidentOwner`. They are disabled by default. A trusted alarm can start an
 investigation; it cannot approve or execute a recovery. Connected application setup is
 documented in [Connecting projects](CONNECTING-PROJECTS.md).
+
+## Open or close operator registration
+
+1. Install the registration trigger's runtime boundary permission for `cognito-idp:AdminGetUser` on the project-tagged user pool. The trigger's own role restricts that read to the exact pool. Review the IAM changes in the owner-controlled Identity stack.
+2. Deploy the reviewed application change set with `PublicRegistration=closed`. Preserve the existing pool, domain, client, callback and operators group. Verify the branded sign-in, password-reset entry point, authenticator challenge and return to an existing protected incident using an existing operator.
+3. Test the five-place limit in a separate test pool. Keep the live seats available for users. Change only the application stack parameter to `PublicRegistration=open` once sign-in and quota verification pass. To close public signup again, set the parameter back to `closed`.
+4. When a user requests access, open **Cognito → User pools → the RevertGuard pool → Users**, select the exact user, and check that the email is verified. Use **Add user to group** and choose **operators** only if that person should be able to investigate and approve live sandbox changes. Ask them to choose **Sign in again**. Removing the group affects newly issued access tokens. Existing tokens expire after 15 minutes.
+
+### Reservations and abandoned signup
+
+The retained SignupLedger table counts holds and completed registrations together. The key is `SIGNUPS#<pool ID>`. Its `used` counter is updated atomically with a place keyed by the SHA-256 of the exact UTF-8 email received by Cognito. Confirming the email binds the place to the Cognito subject. Admin-created invitations also reserve a place. Deleting a completed account or resetting a password does not release it.
+
+For an abandoned hold, close new registrations and coordinate with other administrators. Verify that the original user never completed confirmation and can no longer confirm. For an unconfirmed account, disable it, verify its state and remove it through the owner process. Recheck the directory, audit history and the ledger with a strongly consistent read. If confirmation or deletion history is uncertain, keep the hold. Only a proven abandoned `pending` hold may be released. In a single DynamoDB UpdateItem on the pool row, use `REMOVE #seat ADD #used :minusOne` conditioned on `#seat = :pending AND #used >= :one`. Map `#seat` to the exact email digest and `#used` to `used`. The numeric values are -1 and 1, and `:pending` is the string `pending`. Record the owner action and reopen registration when ready. Never reset the row or decrement the counter separately.
 
 ## Budget and recovery verification
 

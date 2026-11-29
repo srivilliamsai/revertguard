@@ -329,15 +329,50 @@ describe('AWS infrastructure boundaries', () => {
       AuthorizationScopes: ['openid'],
     });
     template.hasResourceProperties('AWS::Cognito::UserPool', {
-      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
+      AdminCreateUserConfig: {
+        AllowAdminCreateUserOnly: { 'Fn::If': ['RegistrationOpen', false, true] },
+      },
+      LambdaConfig: { PreSignUp: Match.anyValue(), PostConfirmation: Match.anyValue() },
+      AutoVerifiedAttributes: ['email'],
       MfaConfiguration: 'ON',
       EnabledMfas: ['SOFTWARE_TOKEN_MFA'],
+    });
+    expect(json.Parameters.PublicRegistration.Default).toBe('closed');
+    expect(
+      JSON.stringify(json.Resources.WebConfigCustomResource47EB2DC7.Properties.SourceMarkers),
+    ).toContain('PublicRegistration');
+    template.hasResourceProperties('AWS::Cognito::UserPoolDomain', { ManagedLoginVersion: 2 });
+    template.hasResourceProperties('AWS::Cognito::ManagedLoginBranding', {
+      UseCognitoProvidedValues: false,
+      Assets: [Match.objectLike({ Category: 'PAGE_HEADER_LOGO' })],
+      Settings: {
+        componentClasses: {
+          statusIndicator: { lightMode: { pending: { indicatorColor: '545454ff' } } },
+        },
+      },
+    });
+    const directory = entries('AWS::IAM::Policy').find(([k]) =>
+      k.startsWith('RegistrationDirectoryRead'),
+    )![1];
+    expect(directory.Properties.PolicyDocument.Statement[0]).toMatchObject({
+      Action: 'cognito-idp:AdminGetUser',
+      Resource: { 'Fn::GetAtt': ['Operators93109ECD', 'Arn'] },
     });
     template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
       GenerateSecret: false,
       AllowedOAuthFlows: ['code'],
       AccessTokenValidity: 15,
     });
+  });
+  it('keeps the uploaded Cognito logo inside the supported 1:1 to 4:1 aspect ratio', () => {
+    const logo = json.Resources.OperatorLoginBranding.Properties.Assets[0];
+    expect(logo.Extension).toBe('SVG');
+    const svg = Buffer.from(logo.Bytes, 'base64').toString('utf8');
+    const width = Number(svg.match(/\bwidth="(\d+)"/)?.[1]);
+    const height = Number(svg.match(/\bheight="(\d+)"/)?.[1]);
+    expect(height).toBeGreaterThan(0);
+    expect(width / height).toBeGreaterThanOrEqual(1);
+    expect(width / height).toBeLessThanOrEqual(4);
   });
   it('forwards API authorization and keeps API errors separate from SPA routes', () => {
     const distribution = entries('AWS::CloudFront::Distribution')[0][1].Properties

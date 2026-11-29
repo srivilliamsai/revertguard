@@ -126,6 +126,12 @@ def policies(account, api_id=None, oac_id=None):
                 ],
                 tables,
             ),
+            statement(
+                "RegistrationDirectoryRead",
+                ["cognito-idp:AdminGetUser"],
+                [arn("cognito-idp", "userpool/*")],
+                project_tag,
+            ),
             statement("StreamDiscovery", ["dynamodb:ListStreams"], ["*"]),
             statement(
                 "Queues",

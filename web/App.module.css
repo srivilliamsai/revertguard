@@ -372,12 +372,7 @@
   padding: 14px;
 }
 .evidence summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   cursor: pointer;
-  list-style: none;
   font-size: 14px;
   min-height: 30px;
 }
@@ -388,12 +383,6 @@
 }
 .evidence summary svg {
   flex-shrink: 0;
-}
-.evidence summary::-webkit-details-marker {
-  display: none;
-}
-.evidence details[open] summary > svg {
-  transform: rotate(180deg);
 }
 .source {
   display: block;
@@ -884,4 +873,37 @@
     flex-wrap: wrap;
     gap: 10px 20px;
   }
+}
+
+.authActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.hero > div > p.signupNote {
+  max-width: 42ch;
+  font-size: 14px;
+  margin: 14px 0 0;
+}
+.pendingAccess {
+  margin: clamp(32px, 9vh, 96px) auto;
+  max-width: 34rem;
+  padding: clamp(24px, 5vw, 48px);
+  background: #f9f8f6;
+  border-radius: 16px;
+}
+.pendingAccess h1 {
+  margin: 20px 0 12px;
+  font-weight: 500;
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.12;
+}
+.pendingAccess p {
+  margin: 12px 0;
+  color: #545454;
+  line-height: 1.6;
+}
+.pendingAccess .authActions {
+  margin-top: 24px;
 }

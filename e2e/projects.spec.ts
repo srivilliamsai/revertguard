@@ -76,8 +76,18 @@ test('mobile project form stays readable on every supported platform', async ({ 
   await openWorkspace(page);
   await page.getByRole('link', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Connect project', exact: true }).click();
-  for (const value of ['lambda', 'ecs', 'codedeploy', 'cloudfront']) {
-    await page.getByLabel('Deployment platform').selectOption(value);
+  const platform = page.getByRole('combobox', { name: 'Deployment platform' });
+  await platform.click();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await platform.press('Escape');
+  for (const name of [
+    'Lambda API',
+    'ECS containers',
+    'EC2 with CodeDeploy',
+    'S3 website with CloudFront',
+  ]) {
+    await platform.click();
+    await page.getByRole('option', { name, exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

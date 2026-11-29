@@ -33,6 +33,7 @@ import {
   aws_sqs as sqs,
 } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
+import { brandLogin, configureRegistration } from './operator-login';
 import { addCheckoutFailureSignals, grantFailureSignalState } from './failure-signals';
 import { addConnectedProjects, loadConnectionPlans } from './connected-projects';
 
@@ -660,11 +661,13 @@ export class RevertGuardStack extends Stack {
       featurePlan: cognito.FeaturePlan.ESSENTIALS,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    const registration = configureRegistration(this, pool, logGroup('Registration'));
     new cognito.CfnUserPoolGroup(this, 'OperatorGroup', {
       userPoolId: pool.userPoolId,
       groupName: 'operators',
     });
     const domain = pool.addDomain('LoginDomain', {
+      managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
       cognitoDomain: {
         domainPrefix: `revertguard-${this.account}-${this.region}`,
       },
@@ -722,6 +725,7 @@ export class RevertGuardStack extends Stack {
         logoutUrls: [`https://${cdn.distributionDomainName}/`],
       },
     });
+    brandLogin(this, pool, appClient, domain);
     const env = {
       ...targetEnv,
       ...safetyEnv,
@@ -733,6 +737,9 @@ export class RevertGuardStack extends Stack {
       REVERTGUARD_RUN_LIMIT: runLimit.valueAsString,
     };
     const apiFunction = fn('Api', 'api_handler', env);
+    apiFunction.addEnvironment('REGISTRATION_TABLE', registration.ledger.tableName);
+    apiFunction.addEnvironment('PUBLIC_REGISTRATION', registration.mode);
+    registration.ledger.grant(apiFunction, 'dynamodb:GetItem');
     const worker = fn('Investigator', 'investigation_handler', env, 120);
     const executor = fn('Executor', 'executor_handler', env, 90);
     const failureReceiver = fn('FailureReceiver', 'failure_event_handler', env);
@@ -831,6 +838,11 @@ export class RevertGuardStack extends Stack {
       routeKey: apigw.HttpRouteKey.with('/api/health', apigw.HttpMethod.GET),
       integration,
     });
+    new apigw.HttpRoute(this, 'PublicRegistrationStatus', {
+      httpApi: api,
+      routeKey: apigw.HttpRouteKey.with('/api/registration-status', apigw.HttpMethod.GET),
+      integration,
+    });
     const issuer = `https://cognito-idp.${this.region}.amazonaws.com/${pool.userPoolId}`;
     new apigw.HttpRoute(this, 'OperatorRoute', {
       httpApi: api,
@@ -864,6 +876,7 @@ export class RevertGuardStack extends Stack {
           authority: issuer,
           clientId: appClient.userPoolClientId,
           authDomain: domain.baseUrl(),
+          registration: registration.mode,
         }),
       ],
       distribution: cdn,

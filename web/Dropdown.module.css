@@ -1,0 +1,96 @@
+.field {
+  display: grid;
+  gap: var(--dropdown-gap, 4px);
+  min-width: 0;
+}
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: var(--dropdown-padding, 8px 12px);
+  border: 1px solid #d8d3ca;
+  border-radius: var(--dropdown-radius, 8px);
+  background: var(--color-paper);
+  color: var(--color-jet-ink);
+  line-height: var(--dropdown-leading, 1.25);
+  text-align: start;
+}
+.trigger:hover,
+.trigger[aria-expanded='true'] {
+  border-color: #a7a094;
+  background: var(--color-cream);
+}
+.value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chevron {
+  flex: none;
+}
+.trigger[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+.panel {
+  position: fixed;
+  z-index: 20;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid #d8d3ca;
+  border-radius: 12px;
+  background: var(--color-paper);
+  color: var(--color-jet-ink);
+  box-shadow: 0 8px 24px rgb(10 10 10 / 12%);
+}
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .panel {
+    background: rgb(255 255 255 / 92%);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .panel {
+    background: var(--color-paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.option svg {
+  flex: none;
+}
+.option[aria-selected='true'] {
+  font-weight: 600;
+}
+.option[data-active='true'] {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+.option[data-active='true'],
+.option:hover {
+  background: #f2ede5;
+}
+@media (max-width: 380px) {
+  .trigger {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+}

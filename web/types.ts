@@ -8,6 +8,7 @@ export type AuditEvent = components['schemas']['AuditEvent'];
 export type Proposal = components['schemas']['Proposal'];
 export type Deployment = components['schemas']['Deployment'];
 export interface Session {
+  access?: 'operator' | 'pending';
   owner: string;
   display_name: string;
   mode: 'local' | 'cloud';

@@ -25,6 +25,7 @@ beforeEach(async () => {
     mode: 'cloud',
     region: 'us-east-1',
     authority: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_test',
+    registration: 'open',
     clientId: 'client123',
     authDomain: 'https://revertguard-test.auth.us-east-1.amazoncognito.com',
   });
@@ -105,4 +106,22 @@ it('discards an external path returned in OIDC state', async () => {
     state: { returnTo: 'https://other.example/app' },
   });
   expect(await finishCloudSignIn()).toBe('/app/dashboard');
+});
+
+it('uses the managed signup endpoint with PKCE and the same protected return path', async () => {
+  const { beginCloudSignIn } = await import('./cloudAuth');
+  await beginCloudSignIn('/app/projects/cart', 'signup');
+  expect(fake.options).toHaveBeenCalledWith(
+    expect.objectContaining({
+      disablePKCE: false,
+      response_type: 'code',
+      metadataSeed: {
+        authorization_endpoint: 'https://revertguard-test.auth.us-east-1.amazoncognito.com/signup',
+      },
+    }),
+  );
+  expect(fake.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: '/app/projects/cart' } });
+  const { runtime, configureRuntime } = await import('./runtime');
+  configureRuntime({ ...runtime, registration: 'closed' });
+  await expect(beginCloudSignIn('/app', 'signup')).rejects.toThrow('closed');
 });

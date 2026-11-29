@@ -47,7 +47,6 @@
   min-width: 0;
 }
 .field input,
-.field select,
 .field textarea {
   box-sizing: border-box;
   min-height: 44px;
@@ -64,8 +63,15 @@
   font-family: var(--font-geistmono);
   font-size: 13px;
 }
-.field label {
+.field label,
+.dropdown label {
   font-size: 14px;
+}
+.dropdown {
+  --dropdown-gap: 8px;
+  --dropdown-padding: 12px;
+  --dropdown-radius: 6px;
+  --dropdown-leading: 1.5;
 }
 .hint {
   color: #545454;

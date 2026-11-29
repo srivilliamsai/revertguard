@@ -53,7 +53,8 @@ test('history filtering and downloads use the redacted report contract', async (
       url.pathname === '/api/dashboard/incidents' && url.searchParams.get('status') === 'blocked'
     );
   });
-  await page.getByLabel('Status', { exact: true }).selectOption('blocked');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).click();
+  await page.getByRole('option', { name: 'Change prevented', exact: true }).click();
   const items = (await (await filtered).json()).items;
   await expect(
     page.getByRole('table', { name: 'Incident history' }).locator('tbody tr:not([hidden])'),

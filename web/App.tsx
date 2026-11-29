@@ -5,7 +5,6 @@ import {
   Activity,
   Check,
   CheckCheck,
-  ChevronDown,
   ChevronRight,
   FileCheck2,
   Fingerprint,
@@ -77,7 +76,7 @@ export default function App() {
   const session = useQuery({
     queryKey: ['session'],
     queryFn: ({ signal }) => readOperatorSession(query, signal),
-    enabled: location.pathname.replace(/\/$/, '') !== '/proof',
+    enabled: !['/proof', '/auth/callback'].includes(location.pathname.replace(/\/$/, '')),
     refetchInterval: location.pathname.startsWith('/app')
       ? runtime.mode === 'cloud'
         ? 30_000
@@ -86,15 +85,16 @@ export default function App() {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
-  async function enter() {
+  const pending = session.data?.access === 'pending';
+  async function enter(intent: 'signin' | 'signup' | 'reauth' = 'signin') {
     if (signingIn) return;
     const returnTo = appReturnPath(`${location.pathname}${location.search}${location.hash}`);
     setSigningIn(true);
     setAuthError('');
     try {
       const current = session.data ? await readOperatorSession(query) : null;
-      if (runtime.mode === 'cloud' && !current) {
-        await beginCloudSignIn(returnTo);
+      if (runtime.mode === 'cloud' && (!current || intent !== 'signin')) {
+        await beginCloudSignIn(returnTo, intent);
         return;
       }
       setOperatorSession(query, current ?? (await post<Session>('/local/session')));
@@ -131,7 +131,7 @@ export default function App() {
             RevertGuard
           </NavLink>
           <nav aria-label="Main navigation" className={s.nav}>
-            {session.data ? (
+            {session.data && !pending ? (
               <>
                 <NavLink
                   to="/app/dashboard"
@@ -178,7 +178,7 @@ export default function App() {
               <LogOut size={18} aria-hidden="true" />
             </button>
           ) : (
-            <Button onClick={enter} disabled={signingIn} className={s.headerAction}>
+            <Button onClick={() => void enter()} disabled={signingIn} className={s.headerAction}>
               {signingIn && <LoaderCircle className={s.spin} size={15} aria-hidden="true" />}Sign in
             </Button>
           )}
@@ -186,99 +186,132 @@ export default function App() {
       </header>
       <main id="main" className={s.main}>
         {authError && <ErrorNotice>{authError}</ErrorNotice>}
-        <Routes>
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/" element={<Overview onEnter={enter} busy={signingIn} />} />
-          <Route
-            path="/app/dashboard"
-            element={
-              <Suspense fallback={<p className={s.empty}>Opening dashboard…</p>}>
-                <DashboardPage
+        {pending && location.pathname.startsWith('/app') ? (
+          <section className={s.pendingAccess} aria-labelledby="pending-title">
+            <ShieldCheck size={32} aria-hidden="true" />
+            <h1 id="pending-title">Waiting for owner approval</h1>
+            <p>
+              Your account is signed in. Ask the RevertGuard owner to grant workspace access to your
+              verified email.
+            </p>
+            <p>After approval, sign in again to open this page.</p>
+            <div className={s.authActions}>
+              <Button onClick={() => void enter('reauth')} disabled={signingIn}>
+                Sign in again
+              </Button>
+              <Button secondary onClick={leave}>
+                Sign out
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <Routes>
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route
+              path="/"
+              element={
+                <Overview
+                  onEnter={() => void enter()}
+                  onSignup={
+                    runtime.mode === 'cloud' && runtime.registration === 'open' && !session.data
+                      ? () => void enter('signup')
+                      : undefined
+                  }
+                  busy={signingIn}
+                />
+              }
+            />
+            <Route
+              path="/app/dashboard"
+              element={
+                <Suspense fallback={<p className={s.empty}>Opening dashboard…</p>}>
+                  <DashboardPage
+                    session={session.data ?? undefined}
+                    loading={session.isPending}
+                    onEnter={enter}
+                  />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/app"
+              element={
+                <Workspace
                   session={session.data ?? undefined}
                   loading={session.isPending}
                   onEnter={enter}
                 />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/app"
-            element={
-              <Workspace
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/app/incidents/:id"
-            element={
-              <Workspace
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/app/projects"
-            element={
-              <ProjectsPage
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/app/projects/:projectId"
-            element={
-              <ProjectsPage
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/app/projects/:projectId/workspace"
-            element={
-              <Workspace
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/app/projects/:projectId/workspace?/incidents/:id"
-            element={
-              <Workspace
-                session={session.data ?? undefined}
-                loading={session.isPending}
-                onEnter={enter}
-              />
-            }
-          />
-          <Route
-            path="/proof"
-            element={
-              <Suspense fallback={<p className={s.empty}>Opening safety evidence…</p>}>
-                <ProofPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="*"
-            element={
-              <section className={s.empty}>
-                <h1>Page not found</h1>
-                <NavLink to="/">Return to overview</NavLink>
-              </section>
-            }
-          />
-        </Routes>
+              }
+            />
+            <Route
+              path="/app/incidents/:id"
+              element={
+                <Workspace
+                  session={session.data ?? undefined}
+                  loading={session.isPending}
+                  onEnter={enter}
+                />
+              }
+            />
+            <Route
+              path="/app/projects"
+              element={
+                <ProjectsPage
+                  session={session.data ?? undefined}
+                  loading={session.isPending}
+                  onEnter={enter}
+                />
+              }
+            />
+            <Route
+              path="/app/projects/:projectId"
+              element={
+                <ProjectsPage
+                  session={session.data ?? undefined}
+                  loading={session.isPending}
+                  onEnter={enter}
+                />
+              }
+            />
+            <Route
+              path="/app/projects/:projectId/workspace"
+              element={
+                <Workspace
+                  session={session.data ?? undefined}
+                  loading={session.isPending}
+                  onEnter={enter}
+                />
+              }
+            />
+            <Route
+              path="/app/projects/:projectId/workspace?/incidents/:id"
+              element={
+                <Workspace
+                  session={session.data ?? undefined}
+                  loading={session.isPending}
+                  onEnter={enter}
+                />
+              }
+            />
+            <Route
+              path="/proof"
+              element={
+                <Suspense fallback={<p className={s.empty}>Opening safety evidence…</p>}>
+                  <ProofPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="*"
+              element={
+                <section className={s.empty}>
+                  <h1>Page not found</h1>
+                  <NavLink to="/">Return to overview</NavLink>
+                </section>
+              }
+            />
+          </Routes>
+        )}
       </main>
       <footer className={s.footer}>
         <span>RevertGuard</span>
@@ -321,7 +354,24 @@ function AuthCallback() {
   );
 }
 
-function Overview({ onEnter, busy }: { onEnter: () => void; busy: boolean }) {
+function Overview({
+  onEnter,
+  onSignup,
+  busy,
+}: {
+  onEnter: () => void;
+  onSignup?: () => void;
+  busy: boolean;
+}) {
+  const availability = useQuery({
+    queryKey: ['registration-status'],
+    queryFn: ({ signal }) =>
+      api<{ status: 'closed' | 'full' | 'open' }>('/registration-status', { signal }),
+    enabled: !!onSignup,
+    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+  });
+  const canRegister = !!onSignup && availability.data?.status === 'open';
   return (
     <section className={s.hero}>
       <div>
@@ -331,10 +381,35 @@ function Overview({ onEnter, busy }: { onEnter: () => void; busy: boolean }) {
           back to healthy.
         </h1>
         <p>Investigate deployment failures, review the evidence, and approve a recovery.</p>
-        <Button onClick={onEnter} disabled={busy}>
-          Open dashboard
-          <ChevronRight size={17} aria-hidden="true" />
-        </Button>
+        <div className={s.authActions}>
+          <Button onClick={onEnter} disabled={busy}>
+            Open dashboard
+            <ChevronRight size={17} aria-hidden="true" />
+          </Button>
+          {canRegister && (
+            <Button secondary onClick={onSignup} disabled={busy}>
+              Create account
+            </Button>
+          )}
+        </div>
+        {canRegister && (
+          <p className={s.signupNote}>
+            Registration is open to five new users. Workspace access requires owner approval.
+          </p>
+        )}
+        {onSignup && availability.data?.status === 'full' && (
+          <p className={s.signupNote} role="status">
+            Registration is full. Existing users can still sign in.
+          </p>
+        )}
+        {onSignup && availability.isError && (
+          <p className={s.signupNote} role="status">
+            Registration availability could not be checked.{' '}
+            <button type="button" onClick={() => void availability.refetch()}>
+              Try again
+            </button>
+          </p>
+        )}
       </div>
       <div className={s.workflow}>
         <h2>From incident to recovery</h2>
@@ -748,7 +823,6 @@ function Investigation({ incident }: { incident: Incident }) {
                   <FileCheck2 size={16} aria-hidden="true" />
                   {item.title}
                 </span>
-                <ChevronDown size={15} aria-hidden="true" />
               </summary>
               <span className={s.source}>
                 {item.id === 'errors'

@@ -70,7 +70,8 @@ test('compact dashboard keeps all history accessible in ten-record pages', async
   );
   await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(rows.first()).toContainText('Recorded checkout issue 10');
-  await page.getByLabel('Status', { exact: true }).selectOption('blocked');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).click();
+  await page.getByRole('option', { name: 'Change prevented', exact: true }).click();
   await expect(page.getByText('Page 1 · up to 10 incidents per page')).toBeVisible();
 });
 

@@ -14,7 +14,7 @@ class CloudIncidentCreate(StrictModel):
     description: str = Field(min_length=5, max_length=2000)
 
 
-def verified_operator(request, settings, now):
+def verified_identity(request, settings, now):
     # Mangum receives this event from the JWT-authorized API Gateway integration.
     # Browser headers, cookies and user-supplied owner fields are never identity sources.
     event = request.scope.get("aws.event", {})
@@ -30,16 +30,24 @@ def verified_operator(request, settings, now):
             and float(claims["exp"]) > now
             and isinstance(claims.get("sub"), str)
             and 1 <= len(claims["sub"]) <= 128
-            and "operators" in groups
         )
     except KeyError, TypeError, ValueError:
         valid = False
     if not valid:
         raise DomainError(401, "sign_in_required", "Sign in with an approved operator account.")
-    return claims["sub"]
+    return claims["sub"], isinstance(groups, list) and "operators" in groups
 
 
-def create_cloud_app(settings, *, service, projects=None, recovery_factory=None):
+def verified_operator(request, settings, now):
+    owner, approved = verified_identity(request, settings, now)
+    if not approved:
+        raise DomainError(401, "sign_in_required", "Sign in with an approved operator account.")
+    return owner
+
+
+def create_cloud_app(
+    settings, *, service, projects=None, recovery_factory=None, registration_status=None
+):
     app = FastAPI(
         title="RevertGuard AWS API",
         version="0.2.0",
@@ -78,6 +86,15 @@ def create_cloud_app(settings, *, service, projects=None, recovery_factory=None)
             "agent": "AgentCore managed harness",
             "server_time": time.time(),
         }
+
+    @app.get("/api/registration-status")
+    def availability():
+        return {"status": registration_status() if registration_status else "closed"}
+
+    @app.get("/api/access-status")
+    def access_status(request: Request):
+        owner, approved = verified_identity(request, settings, time.time())
+        return {"owner": owner, "access": "operator" if approved else "pending"}
 
     @app.get("/api/session")
     def session(owner: Owner):

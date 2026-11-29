@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api, apiBlob, ApiError, post } from './api';
+import { runtime } from './runtime';
+import { cloudAccessToken } from './cloudAuth';
 import type { Session } from './types';
 
 const generations = new WeakMap<QueryClient, number>();
@@ -44,6 +46,21 @@ export function operatorPost<T>(
 
 export async function readOperatorSession(client: QueryClient, signal?: AbortSignal) {
   try {
+    if (runtime.mode === 'cloud') {
+      if (!(await cloudAccessToken())) return null;
+      const result = await operatorApi<{ owner: string; access: 'operator' | 'pending' }>(
+        client,
+        '/access-status',
+        { signal },
+      );
+      if (!result.owner || !['operator', 'pending'].includes(result.access))
+        throw new Error('Invalid access status');
+      return {
+        ...result,
+        mode: 'cloud' as const,
+        display_name: result.access === 'operator' ? 'Operator' : 'Pending approval',
+      };
+    }
     return await operatorApi<Session>(client, '/session', { signal });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;

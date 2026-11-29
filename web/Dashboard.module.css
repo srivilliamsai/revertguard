@@ -26,7 +26,6 @@
 }
 .headingActions,
 .exportActions,
-.filters,
 .projectActions,
 .pagination > div {
   display: flex;
@@ -77,38 +76,39 @@
   align-items: end;
   margin-bottom: 16px;
 }
-.filters label,
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: min(100%, 400px);
+}
+.filters,
 .statusFilter {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   font-size: 12px;
   color: #625d55;
 }
-.filters select,
-.statusFilter select {
-  border: 1px solid #dedbd5;
-  background: white;
-  border-radius: 8px;
+.filters button[role='combobox'],
+.statusFilter button[role='combobox'] {
   font-size: 13px;
-  min-height: 40px;
-  padding: 7px 26px 7px 10px;
-  max-width: 240px;
 }
-.exportMenu {
-  position: relative;
+.statusFilter {
+  width: min(100%, 190px);
+}
+.exportActions > div > button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.exportActions button[aria-disabled='true'] {
+  cursor: progress;
+}
+.disclosureArrow {
+  flex: none;
+}
+button[aria-expanded='true'] .disclosureArrow {
+  transform: rotate(180deg);
 }
 .exportPanel {
-  position: absolute;
-  z-index: 3;
-  right: 0;
-  top: calc(100% + 8px);
-  width: 280px;
-  border: 1px solid #dedbd5;
-  background: white;
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: 0 8px 25px #0000000c;
+  padding: 12px;
 }
 .exportPanel p {
   color: #625d55;
@@ -590,22 +590,13 @@
     min-width: 0;
     flex: 1;
   }
-  .filters label {
-    min-width: 0;
-    flex: 1;
-  }
-  .filters select {
-    max-width: 100%;
-    width: 100%;
-    padding-right: 15px;
-  }
   .exportActions {
     gap: 4px;
   }
   .exportActions .secondary {
     padding-inline: 10px;
   }
-  .exportActions .secondary svg {
+  .exportActions .exportIcon {
     display: none;
   }
   .iconButton {
@@ -615,8 +606,6 @@
   .secondary,
   .textButton,
   .iconButton,
-  .filters select,
-  .statusFilter select,
   .searchField input {
     min-height: 44px;
   }
@@ -724,9 +713,10 @@
     max-width: none;
   }
   .statusFilter {
-    flex-direction: row;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    width: min(100%, 245px);
   }
   .historyTable h3 {
     font-size: 14px;
@@ -737,6 +727,15 @@
   }
   .trendGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 365px) {
+  .toolbar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .filters {
+    flex-basis: 100%;
   }
 }
 .expandedRow[hidden] {
