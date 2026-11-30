@@ -52,17 +52,31 @@ npm run test:preview
 The browser suites start their own servers and temporary databases. Stop development
 or preview servers before running them. The preview suite uses ports 4173 and 8187.
 
-| Command                    | What it checks                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm run lint`             | TypeScript types and Python lint rules, including bugbear checks                                   |
-| `npm run test:recovery`    | Recovery controller and worker regressions, plus CDK assertions for locks, alerts and State backup |
-| `npm run review:files`     | Indexed files against `.gitignore` and explicit confidential labels. Reports filenames only.       |
-| `npm run review:workflows` | GitHub Actions configuration with the pinned actionlint CLI                                        |
-| `npm run review`           | File, workflow, lint, formatting and public evidence checks together                               |
+| Command                    | What it checks                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| `npm run lint`             | TypeScript types and Python lint rules, including bugbear checks                             |
+| `npm run test:api:core`    | Core backend tests, including the simulator and provider adapter tests                       |
+| `npm run test:recovery`    | All cloud regression tests and CDK assertions for locks, alerts and State backup             |
+| `npm run review:files`     | Indexed files against `.gitignore` and explicit confidential labels. Reports filenames only. |
+| `npm run review:workflows` | GitHub Actions configuration with the pinned actionlint CLI                                  |
+| `npm run review`           | File, workflow, lint, formatting and public evidence checks together                         |
+| `npm run audit:javascript` | npm lockfile advisories, with a failing exit status at high severity or above                |
+| `npm run audit:python`     | Advisories for the Python environment installed with `uv sync --frozen --extra cloud`        |
 
 Run the file check after staging a proposed commit. The workflow check uses Go 1.25 or
 later and downloads the pinned actionlint version on first use. GitHub Actions runs both
 checks on pushes and pull requests.
+
+## GitHub checks
+
+`Local verification` runs Application and API, Recovery conformance, and Browser in
+parallel on GitHub-hosted runners. The `local` check passes when all three jobs succeed.
+CI splits the backend tests between the core and cloud suites and uses Python 3.14.4.
+
+CodeQL scans Python, JavaScript/TypeScript, and GitHub Actions on pull requests to
+`main`, pushes to `main`, and weekly. Supply-chain reports run on `main` and weekly.
+Review Scorecard and CodeQL findings in GitHub code scanning and dependency advisories
+in the audit job logs. Supply-chain findings are advisory for the functional CI check.
 
 For infrastructure changes:
 

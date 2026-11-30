@@ -3,13 +3,16 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  local:
+  application:
+    name: Application and API
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &setup_node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: npm
@@ -17,22 +20,68 @@ jobs:
         run: npm run review:files
       - name: Lint GitHub Actions workflows
         run: npm run review:workflows
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - &setup_uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: '0.11.6'
           python-version: '3.14.4'
           enable-cache: true
-      - run: npm ci
-      - run: uv sync --frozen --extra cloud
-      - run: npm run check
+      - &install_node
+        run: npm ci
+      - &install_python
+        run: uv sync --frozen --extra cloud
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:api:core
+      - run: npm run build
       - run: npm run format:check
       - run: npm run proof:check
-      - run: npm run cloud:build
-      - run: npm run cloud:check
-      - run: npm run cloud:synth
       - run: npm run contracts
       - run: git diff --exit-code -- artifacts/openapi.json web/generated/schema.d.ts
       - run: npm run evaluate
+
+  recovery:
+    name: Recovery conformance
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup_node
+      - *setup_uv
+      - *install_node
+      - *install_python
+      - name: Build frontend assets for CDK
+        run: npm run build
+      - run: npm run cloud:build
+      - run: npm run test:recovery
+      - run: npm run cloud:synth
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup_node
+      - *setup_uv
+      - *install_node
+      - *install_python
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: npx playwright test --config playwright.preview.config.ts
+      - run: npm run test:preview
+
+  local:
+    name: local
+    needs: [application, recovery, browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all functional checks to pass
+        shell: bash
+        env:
+          APPLICATION_RESULT: ${{ needs.application.result }}
+          RECOVERY_RESULT: ${{ needs.recovery.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          printf 'Application and API: %s\nRecovery conformance: %s\nBrowser: %s\n' \
+            "$APPLICATION_RESULT" "$RECOVERY_RESULT" "$BROWSER_RESULT"
+          [[ "$APPLICATION_RESULT" == success && "$RECOVERY_RESULT" == success && "$BROWSER_RESULT" == success ]]
