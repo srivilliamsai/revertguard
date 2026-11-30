@@ -10,23 +10,34 @@ runbook to a specific healthy release, then verifies the service after recovery.
 
 ## How recovery works
 
-1. **Connect an application.** Register its deployment resources, save an immutable
-   healthy release and configure health checks and the required AWS permissions.
-2. **Detect a failure.** A configured CloudWatch alarm or CodePipeline event can start
-   an investigation. An operator can also describe an incident in Workspace.
-3. **Investigate the cause.** Amazon Bedrock runs through the AgentCore managed
-   harness with fixed read-only tools for deployment state, recent errors and the
-   approved recovery procedure. Guardrails screen request and evidence content.
-4. **Review the proposal.** The operator sees the target, environment, versions,
-   region, revision and approval expiry before choosing **Approve rollback** or
-   **Reject proposal**.
-5. **Recover and verify.** A separate executor validates the approval and current
-   deployment state, consumes the approval once and checks the recovered service.
-   Uncertain results stay available for review instead of triggering another change.
+Register the application's deployment resources, save an immutable healthy release,
+and configure its health checks and AWS permissions. A configured failure signal or
+an operator report in Workspace can start an investigation.
 
-Failure detection can be automatic. A rollback requires an authenticated operator's
-approval; the model cannot approve or execute its own recommendation. A failed build
-with a healthy running service does not justify a rollback.
+```mermaid
+flowchart TD
+  accTitle: RevertGuard recovery flow
+  accDescr: A deployment signal or operator report starts a read-only investigation. An approved rollback runs once after the executor validates the target, revision, and approval.
+  Signal["CloudWatch, CodePipeline, or operator report"] --> Investigate["AgentCore and Bedrock gather read-only evidence"]
+  Investigate --> Proposal{"Eligible rollback proposal?"}
+  Proposal -->|No| Review["Record no action or request review"]
+  Proposal -->|Yes| Decision{"Operator approves?"}
+  Decision -->|Rejected or expired| Stop["Record why recovery stopped"]
+  Decision -->|Approved| Validate{"Approval and deployment still valid?"}
+  Validate -->|No| Stop
+  Validate -->|Yes| Recover["Execute rollback once and verify health"]
+  Recover --> Outcome["Record recovery result or request review"]
+```
+
+The AgentCore managed harness reads deployment state, recent errors, and the approved
+runbook through scoped tools. Bedrock Guardrails screen request and evidence content.
+A rollback proposal requires evidence of a deployment regression. The approval card
+shows the target, environment, versions, region, revision, and expiry before an
+authenticated operator chooses **Approve rollback** or **Reject proposal**. The separate
+executor records uncertain outcomes for review before any further change.
+
+CloudWatch alarms monitor recovery workflow failures, and DynamoDB point-in-time
+recovery protects the State table. [AWS setup and recovery procedures](docs/AWS-MIGRATION.md#workflow-alerts-and-state-recovery)
 
 ## Supported deployments
 
@@ -82,6 +93,15 @@ Open <http://127.0.0.1:5187>. The default development app is a deterministic sim
 it does not connect to AWS or invoke Bedrock. AWS mode requires separate reviewed
 infrastructure and permissions. Keep credentials and deployment outputs out of the
 repository. Dependency lockfiles are included for reproducible installs.
+
+## Verification
+
+GitHub CI checks application and API behavior, recovery conformance, and both browser
+suites. CodeQL scans Python, JavaScript and TypeScript, and GitHub Actions workflows.
+Supply-chain reports cover OpenSSF Scorecard and dependency advisories.
+[Functional CI](https://github.com/srivilliamsai/revertguard/actions/workflows/check.yml) ·
+[CodeQL](https://github.com/srivilliamsai/revertguard/actions/workflows/codeql.yml) ·
+[Supply-chain reports](https://github.com/srivilliamsai/revertguard/actions/workflows/supply-chain.yml)
 
 ## Documentation
 

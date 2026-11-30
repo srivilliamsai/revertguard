@@ -3,6 +3,23 @@ from revertguard.investigator import redact
 
 
 @pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Contacts <ops+checkout@example.co.uk> and <réponse@café.example>.",
+            "Contacts <[EMAIL_REDACTED]> and <[EMAIL_REDACTED]>.",
+        ),
+        (
+            "Contact ops@team.example7@backup.example for [release@dev].",
+            "Contact [EMAIL_REDACTED][EMAIL_REDACTED] for [release@dev].",
+        ),
+    ],
+)
+def test_email_redaction_preserves_the_surrounding_text(text, expected):
+    assert redact(text) == expected
+
+
+@pytest.mark.parametrize(
     "prefix",
     [
         "Authorization: Bearer ",

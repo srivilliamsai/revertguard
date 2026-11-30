@@ -16,7 +16,12 @@ RUNBOOK = (
 
 def redact(text: str) -> str:
     text = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", "[ACCESS_KEY_REDACTED]", text)
-    text = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[EMAIL_REDACTED]", text)
+    # Consume each candidate local part once, even when no address suffix follows.
+    text = re.sub(
+        r"[\w.+-]++(?P<suffix>@[\w.-]+\.[A-Za-z]{2,})?",
+        lambda match: "[EMAIL_REDACTED]" if match["suffix"] else match[0],
+        text,
+    )
     text = re.sub(
         r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[TOKEN_REDACTED]", text
     )
