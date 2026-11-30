@@ -36,6 +36,7 @@ import type { Construct } from 'constructs';
 import { brandLogin, configureRegistration } from './operator-login';
 import { addCheckoutFailureSignals, grantFailureSignalState } from './failure-signals';
 import { addConnectedProjects, loadConnectionPlans } from './connected-projects';
+import { addRecoveryMonitoring } from './recovery-monitoring';
 
 const root = resolve(import.meta.dirname, '..');
 const readTools = ['get_deployment', 'get_recent_errors', 'get_runbook'];
@@ -159,6 +160,7 @@ export class RevertGuardStack extends Stack {
       stream: dynamodb.StreamViewType.NEW_IMAGE,
       removalPolicy: RemovalPolicy.RETAIN,
       deletionProtection: true,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
     });
     table.addGlobalSecondaryIndex({
       indexName: 'ByOwner',
@@ -638,14 +640,17 @@ export class RevertGuardStack extends Stack {
         encryption: sqs.QueueEncryption.SQS_MANAGED,
         retentionPeriod: Duration.days(14),
       });
-      return new sqs.Queue(this, id, {
+      const work = new sqs.Queue(this, id, {
         encryption: sqs.QueueEncryption.SQS_MANAGED,
         visibilityTimeout: Duration.minutes(12),
         deadLetterQueue: { queue: dlq, maxReceiveCount: 3 },
       });
+      return { queue: work, deadLetterQueue: dlq };
     };
-    const investigations = queue('Investigations');
-    const executions = queue('Executions');
+    const investigationWork = queue('Investigations');
+    const executionWork = queue('Executions');
+    const investigations = investigationWork.queue;
+    const executions = executionWork.queue;
     const pool = new cognito.UserPool(this, 'Operators', {
       selfSignUpEnabled: false,
       signInAliases: { email: true },
@@ -744,8 +749,9 @@ export class RevertGuardStack extends Stack {
     const executor = fn('Executor', 'executor_handler', env, 90);
     const failureReceiver = fn('FailureReceiver', 'failure_event_handler', env);
     grantFailureSignalState(failureReceiver, table);
-    addCheckoutFailureSignals(this, sandbox, failureReceiver);
-    addConnectedProjects(this, loadConnectionPlans(root, this.account), {
+    const checkoutSignals = addCheckoutFailureSignals(this, sandbox, failureReceiver);
+    const connectionPlans = loadConnectionPlans(root, this.account);
+    const connectedSignals = addConnectedProjects(this, connectionPlans, {
       table,
       baseHarness: harness,
       guardrailArn: guardrail.attrGuardrailArn,
@@ -832,6 +838,20 @@ export class RevertGuardStack extends Stack {
         reportBatchItemFailures: true,
       }),
     );
+    addRecoveryMonitoring(this, {
+      key,
+      state: table,
+      lockKeys: [
+        'LOCK#checkout-dev',
+        ...connectionPlans.map((plan) => `PROJECTDATA#${plan.project_key}#LOCK#${plan.project.id}`),
+      ],
+      lockMonitor: fn('RecoveryLockMonitor', 'recovery_lock_monitor_handler', {}),
+      investigations: investigationWork,
+      executions: executionWork,
+      outbox: dispatch,
+      outboxFailures,
+      signals: [checkoutSignals, ...connectedSignals],
+    });
     const integration = new integrations.HttpLambdaIntegration('ApiIntegration', apiFunction);
     new apigw.HttpRoute(this, 'HealthRoute', {
       httpApi: api,

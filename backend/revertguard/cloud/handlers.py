@@ -3,6 +3,7 @@
 import json
 import os
 from functools import lru_cache
+from time import time
 
 import boto3
 from botocore.config import Config
@@ -124,6 +125,17 @@ def executor_handler(event, _context):
         factory(factory.by_key(key)).execute(incident_id)
 
     return process_batch(event, "execute", service().execute, execute_project)
+
+
+def recovery_lock_monitor_handler(_event, _context):
+    store = DynamoStore(os.environ["REVERTGUARD_TABLE_NAME"], client("dynamodb"))
+    now = time()
+    stale = []
+    for key in json.loads(os.environ["REVERTGUARD_RECOVERY_LOCK_KEYS"]):
+        lock = store.get(key)
+        if lock and lock.get("incident_id") and lock.get("lease_until", 0) <= now:
+            stale.append(key)
+    print(json.dumps({"stale_recovery_locks": len(stale), "lock_keys": stale}))
 
 
 def dispatcher_handler(event, _context):

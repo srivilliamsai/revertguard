@@ -1,0 +1,74 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Owner-managed email delivery for RevertGuardDev recovery alarms in us-east-1.",
+  "Parameters": {
+    "AlertEmail": {
+      "Type": "String",
+      "NoEcho": true,
+      "AllowedPattern": "[^\\s@]+@[^\\s@]+\\.[^\\s@]+",
+      "Description": "Use the RevertGuard budget email. Confirm the SNS subscription in that mailbox."
+    },
+    "EncryptionKeyArn": {
+      "Type": "String",
+      "AllowedPattern": "arn:aws:kms:us-east-1:[0-9]{12}:key/[0-9a-f-]{36}",
+      "Description": "ARN of the existing RevertGuardDev encryption key."
+    }
+  },
+  "Resources": {
+    "RecoveryAlertTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "RevertGuardDev-recovery-alerts",
+        "KmsMasterKeyId": { "Ref": "EncryptionKeyArn" },
+        "Tags": [{ "Key": "project", "Value": "revertguard" }]
+      }
+    },
+    "RecoveryAlertTopicPolicy": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Properties": {
+        "Topics": [{ "Ref": "RecoveryAlertTopic" }],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Id": { "Fn::Sub": "${AWS::StackName}-RecoveryAlertTopicPolicy" },
+          "Statement": [
+            {
+              "Sid": "AllowRecoveryAlarmPublish",
+              "Effect": "Allow",
+              "Principal": { "Service": "cloudwatch.amazonaws.com" },
+              "Action": "sns:Publish",
+              "Resource": { "Ref": "RecoveryAlertTopic" },
+              "Condition": {
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:RevertGuardDev-recovery-*"
+                  }
+                },
+                "StringEquals": { "aws:SourceAccount": { "Ref": "AWS::AccountId" } }
+              }
+            },
+            {
+              "Sid": "DenyInsecurePublish",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "sns:Publish",
+              "Resource": { "Ref": "RecoveryAlertTopic" },
+              "Condition": { "Bool": { "aws:SecureTransport": "false" } }
+            }
+          ]
+        }
+      }
+    },
+    "RecoveryAlertEmail": {
+      "Type": "AWS::SNS::Subscription",
+      "DependsOn": "RecoveryAlertTopicPolicy",
+      "Properties": {
+        "TopicArn": { "Ref": "RecoveryAlertTopic" },
+        "Protocol": "email",
+        "Endpoint": { "Ref": "AlertEmail" }
+      }
+    }
+  },
+  "Outputs": {
+    "TopicArn": { "Value": { "Ref": "RecoveryAlertTopic" } }
+  }
+}

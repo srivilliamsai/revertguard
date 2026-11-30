@@ -293,6 +293,123 @@ def test_expired_approval_cannot_execute_and_lock_is_released(recovery):
     )
 
 
+@pytest.mark.parametrize("observer", ["read", "delivery", "next approval"])
+def test_delayed_undispatched_job_releases_lock(recovery, observer):
+    service, target, clock, _ = recovery
+    first = investigated(service)
+    approve(service, first)
+    clock[0] += 151
+    second = investigated(service, owner="bob")
+
+    if observer == "read":
+        assert service.get_incident(first.id, first.owner).status == "needs_review"
+        assert service.store.get("LOCK#checkout-dev") is None
+    elif observer == "delivery":
+        service.execute(first.id)
+        assert service.store.get("LOCK#checkout-dev") is None
+
+    assert approve(service, second).status == "executing"
+    service.execute(first.id)
+    assert approve(service, first).status == "needs_review"
+    assert service.store.get(f"DECISION#{first.proposal.id}")["consumed"] is False
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == second.id
+    events = service.get_incident(first.id, first.owner).events
+    assert sum(event.title == "Execution closed before dispatch" for event in events) == 1
+    target.rollback.assert_not_called()
+
+
+class WorkerInterrupted(BaseException):
+    pass
+
+
+def test_interrupted_claim_releases_lock_after_the_workers_lease(recovery):
+    service, target, clock, _ = recovery
+    first = investigated(service)
+    approve(service, first)
+    assert service.store.get("LOCK#checkout-dev")["lease_until"] == 1150
+    clock[0] += 100
+    target.checks.side_effect = WorkerInterrupted
+    with pytest.raises(WorkerInterrupted):
+        service.execute(first.id)
+
+    assert service.store.get("LOCK#checkout-dev")["lease_until"] == 1250
+    clock[0] += 51
+    assert service.get_incident(first.id, first.owner).status == "executing"
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == first.id
+    clock[0] += 100
+    service.execute(first.id)
+    assert service.get_incident(first.id, first.owner).status == "needs_review"
+    assert service.store.get("LOCK#checkout-dev") is None
+    assert service.store.get(f"DECISION#{first.proposal.id}")["consumed"] is True
+    target.rollback.assert_not_called()
+
+
+def test_new_approval_can_close_legacy_review_without_a_receipt(recovery):
+    service, target, clock, _ = recovery
+    first = investigated(service)
+    approve(service, first)
+    previous = service.load(first.id)
+    previous.pop("execution_phase")
+    previous["status"] = "needs_review"
+    service.save(previous)
+    clock[0] += 151
+
+    second = investigated(service)
+    assert approve(service, second).status == "executing"
+    assert service.load(first.id)["execution_phase"] == "cancelled"
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == second.id
+    target.rollback.assert_not_called()
+
+
+def test_stale_worker_is_fenced_when_dispatch_and_cleanup_race(recovery, monkeypatch):
+    service, target, clock, _ = recovery
+    first = investigated(service)
+    second = investigated(service)
+    approve(service, first)
+    replace = service.store.replace
+    provider_write = Mock()
+
+    def replace_after_cleanup(key, value, expected):
+        if value.get("execution_phase") == "dispatch_started":
+            clock[0] += 151
+            assert approve(service, second).status == "executing"
+        return replace(key, value, expected)
+
+    def rollback(proposal, *, before_dispatch):
+        before_dispatch()
+        provider_write()
+
+    monkeypatch.setattr(service.store, "replace", replace_after_cleanup)
+    target.rollback.side_effect = rollback
+    service.execute(first.id)
+    provider_write.assert_not_called()
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == second.id
+    assert service.get_incident(first.id, first.owner).status == "needs_review"
+
+
+def test_worker_interrupted_after_receipt_stays_locked(recovery):
+    service, target, clock, _ = recovery
+    first = investigated(service)
+    approve(service, first)
+
+    def rollback(proposal, *, before_dispatch):
+        before_dispatch()
+        raise WorkerInterrupted
+
+    target.rollback.side_effect = rollback
+    with pytest.raises(WorkerInterrupted):
+        service.execute(first.id)
+    clock[0] += 301
+
+    second = investigated(service)
+    with pytest.raises(DomainError):
+        approve(service, second)
+    service.execute(first.id)
+    assert target.rollback.call_count == 1
+    assert service.get_incident(first.id, first.owner).status == "needs_review"
+    assert service.store.get("LOCK#checkout-dev")["incident_id"] == first.id
+
+
 def test_duplicate_decision_is_idempotent_and_second_key_is_rejected(recovery):
     service, _, _, _ = recovery
     item = investigated(service)

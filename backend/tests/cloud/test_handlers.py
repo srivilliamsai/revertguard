@@ -53,6 +53,49 @@ def test_dispatcher_ignores_other_rows_and_reports_delivery_failure(monkeypatch)
     assert sqs.send_message.call_count == 1
 
 
+def test_lock_monitor_counts_only_configured_expired_and_legacy_locks(
+    aws_store, monkeypatch, capsys
+):
+    locks = {
+        "LOCK#checkout-dev": {"incident_id": "a", "lease_until": 1000},
+        "PROJECTDATA#one#LOCK#app-dev": {"incident_id": "b", "lease_until": 1001},
+        "PROJECTDATA#two#LOCK#other-dev": {"incident_id": "c"},
+        "PROJECTDATA#three#LOCK#site-dev": {"kind": "deployment", "run_id": "ci-run-01"},
+        "LOCK#outside": {"incident_id": "d", "lease_until": 1},
+    }
+    for key, lock in locks.items():
+        aws_store.client.put_item(
+            TableName=aws_store.table_name, Item=aws_store.encode({"pk": key} | lock)
+        )
+    keys = [key for key in locks if key != "LOCK#outside"]
+    reader = Mock(wraps=aws_store.client)
+    monkeypatch.setattr(handlers, "client", Mock(return_value=reader))
+    monkeypatch.setattr(handlers, "time", lambda: 1000)
+    monkeypatch.setenv("REVERTGUARD_TABLE_NAME", aws_store.table_name)
+    monkeypatch.setenv("REVERTGUARD_RECOVERY_LOCK_KEYS", json.dumps(keys))
+
+    handlers.recovery_lock_monitor_handler({"lock_keys": ["LOCK#outside"]}, None)
+
+    assert json.loads(capsys.readouterr().out) == {
+        "stale_recovery_locks": 2,
+        "lock_keys": ["LOCK#checkout-dev", "PROJECTDATA#two#LOCK#other-dev"],
+    }
+    handlers.client.assert_called_once_with("dynamodb")
+    assert [call[0] for call in reader.mock_calls] == ["get_item"] * len(keys)
+    assert [call.kwargs["Key"]["pk"]["S"] for call in reader.get_item.call_args_list] == keys
+    assert all(call.kwargs["ConsistentRead"] for call in reader.get_item.call_args_list)
+
+
+def test_lock_monitor_emits_zero_when_idle(aws_store, monkeypatch, capsys):
+    monkeypatch.setattr(handlers, "client", lambda _name: aws_store.client)
+    monkeypatch.setenv("REVERTGUARD_TABLE_NAME", aws_store.table_name)
+    monkeypatch.setenv("REVERTGUARD_RECOVERY_LOCK_KEYS", '["LOCK#checkout-dev"]')
+
+    handlers.recovery_lock_monitor_handler({}, None)
+
+    assert json.loads(capsys.readouterr().out) == {"stale_recovery_locks": 0, "lock_keys": []}
+
+
 def test_aws_clients_disable_automatic_mutation_retries(monkeypatch):
     factory = Mock()
     monkeypatch.setattr(handlers.boto3, "client", factory)

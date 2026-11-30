@@ -65,6 +65,30 @@ describe('reviewed connected-project infrastructure', () => {
     expect(rules.map(([, row]) => row.Properties.EventPattern.resources)).toEqual(
       plan.event_sources.map((arn) => [arn]),
     );
+    const monitor = resources.find(
+      ([key, row]) => key.startsWith('RecoveryLockMonitor') && row.Type === 'AWS::Lambda::Function',
+    )![1];
+    const expectedLocks = [
+      'LOCK#checkout-dev',
+      `PROJECTDATA#${plan.project_key}#LOCK#payments-dev`,
+    ];
+    expect(
+      JSON.parse(monitor.Properties.Environment.Variables.REVERTGUARD_RECOVERY_LOCK_KEYS),
+    ).toEqual(expectedLocks);
+    const signalAlarms = resources.filter(
+      ([, row]) =>
+        row.Type === 'AWS::CloudWatch::Alarm' &&
+        row.Properties.AlarmName.startsWith(`ConnectedTest-recovery-${prefix}Signal`),
+    );
+    expect(signalAlarms.map(([, row]) => row.Properties.MetricName).sort()).toEqual([
+      'ApproximateNumberOfMessagesVisible',
+      'AsyncEventAge',
+      'AsyncEventsDropped',
+    ]);
+    for (const [, alarm] of signalAlarms) {
+      expect(alarm.Condition).toBeUndefined();
+      expect(JSON.stringify(alarm.Properties.Dimensions)).toContain(prefix);
+    }
     const executorPolicies = resources
       .filter(([key, row]) => key.startsWith('Executor') && row.Type === 'AWS::IAM::Policy')
       .flatMap(([, row]) => row.Properties.PolicyDocument.Statement);

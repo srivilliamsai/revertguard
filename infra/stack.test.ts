@@ -1,4 +1,5 @@
 import { App } from 'aws-cdk-lib';
+import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -20,10 +21,10 @@ const statements = (role: string) =>
 describe('AWS infrastructure boundaries', () => {
   it('keeps automatic investigations inactive until an exact owner is configured', () => {
     expect(json.Parameters.AutomaticIncidentOwner.Default).toBe('DISABLED');
-    for (const [, row] of entries('AWS::Events::Rule'))
+    for (const id of ['CheckoutFailureRule', 'CheckoutErrors', 'FailureSignalDLQ']) {
+      const [, row] = Object.entries<any>(json.Resources).find(([key]) => key.startsWith(id))!;
       expect(row.Condition).toBe('AutomaticInvestigationsEnabled');
-    for (const [, row] of entries('AWS::CloudWatch::Alarm'))
-      expect(row.Condition).toBe('AutomaticInvestigationsEnabled');
+    }
     expect(json.Outputs.FailureAlarmArn.Condition).toBe('AutomaticInvestigationsEnabled');
     const receiver = entries('AWS::Lambda::Function').find(([key]) =>
       key.startsWith('FailureReceiver'),
@@ -73,9 +74,13 @@ describe('AWS infrastructure boundaries', () => {
         },
       ],
     });
-    const filter = entries('AWS::Logs::MetricFilter')[0][1];
+    const filter = entries('AWS::Logs::MetricFilter').find(([key]) =>
+      key.startsWith('CheckoutApplicationErrors'),
+    )![1];
     expect(filter.Condition).toBe('AutomaticInvestigationsEnabled');
-    const alarm = entries('AWS::CloudWatch::Alarm')[0][1].Properties;
+    const alarm = entries('AWS::CloudWatch::Alarm').find(([key]) =>
+      key.startsWith('CheckoutErrors'),
+    )![1].Properties;
     expect(alarm.Metrics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ Expression: 'runtime + application' }),
@@ -93,6 +98,148 @@ describe('AWS infrastructure boundaries', () => {
         }),
       ]),
     );
+  });
+  it('keeps the encrypted SNS topic and its email subscription in the owner template', () => {
+    const owner = JSON.parse(
+      readFileSync(new URL('./recovery-notifications.template.json', import.meta.url), 'utf8'),
+    );
+    expect(
+      Object.values<any>(owner.Resources)
+        .map((row) => row.Type)
+        .sort(),
+    ).toEqual(['AWS::SNS::Subscription', 'AWS::SNS::Topic', 'AWS::SNS::TopicPolicy']);
+    expect(owner.Resources.RecoveryAlertTopic.Properties).toMatchObject({
+      TopicName: 'RevertGuardDev-recovery-alerts',
+      KmsMasterKeyId: { Ref: 'EncryptionKeyArn' },
+    });
+    expect(owner.Resources.RecoveryAlertEmail.Properties).toEqual({
+      Protocol: 'email',
+      Endpoint: { Ref: 'AlertEmail' },
+      TopicArn: { Ref: 'RecoveryAlertTopic' },
+    });
+    const policy = owner.Resources.RecoveryAlertTopicPolicy.Properties.PolicyDocument;
+    expect(policy.Id).toEqual({ 'Fn::Sub': '${AWS::StackName}-RecoveryAlertTopicPolicy' });
+    expect(policy.Statement).toEqual([
+      {
+        Sid: 'AllowRecoveryAlarmPublish',
+        Effect: 'Allow',
+        Action: 'sns:Publish',
+        Principal: { Service: 'cloudwatch.amazonaws.com' },
+        Resource: { Ref: 'RecoveryAlertTopic' },
+        Condition: {
+          ArnLike: {
+            'aws:SourceArn': {
+              'Fn::Sub':
+                'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:RevertGuardDev-recovery-*',
+            },
+          },
+          StringEquals: { 'aws:SourceAccount': { Ref: 'AWS::AccountId' } },
+        },
+      },
+      {
+        Sid: 'DenyInsecurePublish',
+        Effect: 'Deny',
+        Principal: '*',
+        Action: 'sns:Publish',
+        Resource: { Ref: 'RecoveryAlertTopic' },
+        Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+      },
+    ]);
+    template.resourceCountIs('AWS::SNS::Topic', 0);
+    template.resourceCountIs('AWS::SNS::Subscription', 0);
+    expect(JSON.stringify(entries('AWS::KMS::Key'))).toContain('TestRevertGuard-recovery-alerts');
+  });
+  it('routes workflow age and failed deliveries to the exact owner topic when enabled', () => {
+    expect(json.Parameters.RecoveryAlertDelivery.Default).toBe('disabled');
+    expect(json.Conditions.RecoveryEmailEnabled).toEqual({
+      'Fn::Equals': [{ Ref: 'RecoveryAlertDelivery' }, 'enabled'],
+    });
+    const topicArn = json.Outputs.RecoveryAlertsTopicArn.Value;
+    expect(JSON.stringify(topicArn)).toContain(
+      ':sns:us-east-1:123456789012:TestRevertGuard-recovery-alerts',
+    );
+    const expectations = [
+      ['InvestigationQueueAge', 'AWS/SQS', 'ApproximateAgeOfOldestMessage', 120, 'Investigations'],
+      ['ExecutionQueueAge', 'AWS/SQS', 'ApproximateAgeOfOldestMessage', 60, 'Executions'],
+      ['OutboxIteratorAge', 'AWS/Lambda', 'IteratorAge', 60_000, 'Outbox'],
+      ['CheckoutSignalAge', 'AWS/Lambda', 'AsyncEventAge', 120_000, 'FailureReceiver'],
+      ['CheckoutSignalDropped', 'AWS/Lambda', 'AsyncEventsDropped', 1, 'FailureReceiver'],
+      ...[
+        ['Investigation', 'InvestigationsDLQ'],
+        ['Execution', 'ExecutionsDLQ'],
+        ['Outbox', 'OutboxFailures'],
+        ['CheckoutSignal', 'FailureSignalDLQ'],
+      ].map(([name, source]) => [
+        `${name}DeadLetters`,
+        'AWS/SQS',
+        'ApproximateNumberOfMessagesVisible',
+        1,
+        source,
+      ]),
+    ] as const;
+    for (const [id, namespace, metric, threshold, source] of expectations) {
+      const [, row] = entries('AWS::CloudWatch::Alarm').find(
+        ([, row]) => row.Properties.AlarmName === `TestRevertGuard-recovery-${id}`,
+      )!;
+      expect(row.Properties).toMatchObject({
+        Namespace: namespace,
+        MetricName: metric,
+        Period: 60,
+        Threshold: threshold,
+        EvaluationPeriods: 1,
+        TreatMissingData: 'notBreaching',
+        AlarmActions: { 'Fn::If': ['RecoveryEmailEnabled', [topicArn], []] },
+      });
+      expect(JSON.stringify(row.Properties.Dimensions)).toContain(source);
+      expect(row.Condition).toBe(
+        id.toString().startsWith('CheckoutSignal') ? 'AutomaticInvestigationsEnabled' : undefined,
+      );
+    }
+  });
+  it('schedules lock sampling with exact read-only access and monitors missing samples', () => {
+    const [id, fn] = entries('AWS::Lambda::Function').find(([key]) =>
+      key.startsWith('RecoveryLockMonitor'),
+    )!;
+    expect(fn.Properties.Environment.Variables.REVERTGUARD_RECOVERY_LOCK_KEYS).toBe(
+      '["LOCK#checkout-dev"]',
+    );
+    const grants = statements('RecoveryLockMonitor');
+    expect(grants.filter((row) => JSON.stringify(row.Action).includes('dynamodb:'))).toEqual([
+      expect.objectContaining({
+        Action: 'dynamodb:GetItem',
+        Condition: {
+          'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['LOCK#checkout-dev'] },
+        },
+      }),
+    ]);
+    template.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'TestRevertGuard-recovery-lock-monitor',
+      ScheduleExpression: 'rate(1 minute)',
+      Targets: [Match.objectLike({ Arn: { 'Fn::GetAtt': [id, 'Arn'] } })],
+    });
+    template.hasResourceProperties('AWS::Logs::MetricFilter', {
+      MetricTransformations: [
+        {
+          MetricName: 'StaleRecoveryLocks',
+          MetricNamespace: 'TestRevertGuard/Recovery',
+          MetricValue: '$.stale_recovery_locks',
+        },
+      ],
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'TestRevertGuard-recovery-StaleLocks',
+      MetricName: 'StaleRecoveryLocks',
+      Threshold: 1,
+      TreatMissingData: 'notBreaching',
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'TestRevertGuard-recovery-LockMonitorMissing',
+      MetricName: 'StaleRecoveryLocks',
+      Threshold: 0,
+      ComparisonOperator: 'LessThanThreshold',
+      EvaluationPeriods: 3,
+      TreatMissingData: 'breaching',
+    });
   });
   it('keeps the frontend upload from overwriting cloud runtime configuration', () => {
     const uploads = entries('Custom::CDKBucketDeployment');
@@ -405,7 +552,8 @@ describe('AWS infrastructure boundaries', () => {
     }
   });
   it('uses durable state, a stream outbox and bounded SQS consumers', () => {
-    template.hasResourceProperties('AWS::DynamoDB::Table', {
+    const [, state] = entries('AWS::DynamoDB::Table').find(([key]) => key.startsWith('State'))!;
+    expect(state.Properties).toMatchObject({
       BillingMode: 'PAY_PER_REQUEST',
       DeletionProtectionEnabled: true,
       StreamSpecification: { StreamViewType: 'NEW_IMAGE' },
@@ -420,6 +568,20 @@ describe('AWS infrastructure boundaries', () => {
         ScalingConfig: { MaximumConcurrency: 2 },
         FunctionResponseTypes: ['ReportBatchItemFailures'],
       });
+  });
+  it('backs up workflow State and retains the table and its existing protections', () => {
+    expect(json.Resources.State1C20CC9A).toMatchObject({
+      Type: 'AWS::DynamoDB::Table',
+      DeletionPolicy: 'Retain',
+      UpdateReplacePolicy: 'Retain',
+      Properties: {
+        DeletionProtectionEnabled: true,
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+        SSESpecification: { SSEEnabled: true, SSEType: 'KMS' },
+        GlobalSecondaryIndexes: [expect.objectContaining({ IndexName: 'ByOwner' })],
+        StreamSpecification: { StreamViewType: 'NEW_IMAGE' },
+      },
+    });
   });
   it('enforces Gateway policies for all three exact read tools', () => {
     template.resourceCountIs('AWS::BedrockAgentCore::Policy', 3);

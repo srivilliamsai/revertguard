@@ -128,3 +128,32 @@ actually acted. A Guardrails refusal before model invocation is not a model refu
 The public evidence package contains reviewed observations, not raw logs, account IDs
 or approval material. Private assemblies, deployment outputs, runtime state and
 credentials are ignored. Commit the dependency lockfiles for reproducible installs.
+
+## Workflow alerts and State recovery
+
+1. Deploy the application with `RecoveryAlertDelivery=disabled` to install the alarms
+   and authorize CloudWatch to encrypt messages for the exact recovery topic.
+2. In the account owner's CloudFormation console in `us-east-1`, create
+   `RevertGuardNotifications` using the [notification template](../infra/recovery-notifications.template.json).
+   Enter the existing `RevertGuardDev` encryption key ARN and the `BudgetEmail` address.
+   Review the encrypted topic, the topic policy for this account's recovery alarms,
+   and one email subscription. Confirm the SNS subscription in that mailbox.
+3. Update `RevertGuardDev` with `RecoveryAlertDelivery=enabled`. Verify the alarm's
+   SNS action and email delivery using an explicitly labelled recovery-alert test.
+
+The alarms cover investigation and execution queue age, DynamoDB outbox lag, visible
+dead letters, and delayed or dropped Lambda failure signals. The scheduled observer
+samples recovery locks every minute. An expired lease, a legacy lock without a lease
+timestamp, or missing observer samples can raise an alarm. Check the recorded decision,
+lease, dispatch receipt and actual deployment revision before redriving any message.
+Expired pre-dispatch executions can close atomically on a read, delivery or later
+approval. Keep uncertain writes locked until read-only evidence resolves the outcome.
+
+The workflow `State` table uses DynamoDB point-in-time recovery with the default
+35-day window. Rehearse a restore to a new, isolated table and record the selected
+restore time and elapsed recovery time. Check the encryption, `ByOwner` index,
+incidents, decisions, locks, release records and outbox jobs while consumers remain
+detached. Compare restored approvals and receipts with provider revisions and audit
+history. Reconcile stale and uncertain work before enabling any restored stream mapping
+or queue consumer. Reapply stream, deletion protection and backup settings during a
+reviewed cutover. [DynamoDB restore behavior](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/pointintimerecovery_restores.html)

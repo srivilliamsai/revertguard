@@ -80,6 +80,7 @@ cdk.context.json
 # Supported project scripts. Put local rollout and scratch scripts in .cloud-build/.
 /scripts/*
 !/scripts/check-public-evidence.py
+!/scripts/check-public-files.mjs
 !/scripts/cloud-build.py
 !/scripts/cloud-deploy.py
 !/scripts/cloud-sandbox.py

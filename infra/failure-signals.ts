@@ -16,6 +16,13 @@ import {
   aws_sqs as sqs,
 } from 'aws-cdk-lib';
 
+export interface FailureSignalPath {
+  id: string;
+  receiver: lambda.Function;
+  deadLetterQueue: sqs.Queue;
+  enabled?: CfnCondition;
+}
+
 export function grantFailureSignalState(
   receiver: lambda.Function,
   table: dynamodb.Table,
@@ -146,5 +153,5 @@ export function addCheckoutFailureSignals(
   );
   new CfnOutput(stack, 'FailureAlarmArn', { value: alarm.alarmArn, condition: enabled });
   new CfnOutput(stack, 'FailureRuleArn', { value: rule.ruleArn, condition: enabled });
-  return { alarm, rule };
+  return { id: 'Checkout', receiver, deadLetterQueue, enabled } satisfies FailureSignalPath;
 }

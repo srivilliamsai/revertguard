@@ -14,7 +14,7 @@ import {
   aws_lambda as lambda,
   aws_sqs as sqs,
 } from 'aws-cdk-lib';
-import { grantFailureSignalState } from './failure-signals';
+import { grantFailureSignalState, type FailureSignalPath } from './failure-signals';
 
 type Policy = { Statement: Record<string, unknown>[] };
 export interface ConnectionPlan {
@@ -73,7 +73,7 @@ export function addConnectedProjects(
   options: ProjectOptions,
 ) {
   const bindings: Record<string, unknown> = {};
-  const receivers: lambda.Function[] = [];
+  const signals: FailureSignalPath[] = [];
   const names = ['get_deployment', 'get_recent_errors', 'get_runbook'];
   for (const plan of plans) {
     if (plan.project.account_id !== stack.account || plan.project.region !== stack.region)
@@ -387,11 +387,11 @@ export function addConnectedProjects(
         plan.project_key,
         plan.releases.map((row) => row.id),
       );
-      receivers.push(receiver);
       const dlq = new sqs.Queue(stack, id('SignalDLQ'), {
         encryption: sqs.QueueEncryption.SQS_MANAGED,
         retentionPeriod: Duration.days(14),
       });
+      signals.push({ id: `Project${short}`, receiver, deadLetterQueue: dlq });
       plan.project.event_sources.forEach(
         (source, index) =>
           new eventbridge.Rule(stack, id(`FailureRule${index}`), {
@@ -424,7 +424,13 @@ export function addConnectedProjects(
   }
   if (plans.length) {
     const value = stack.toJsonString(bindings);
-    for (const fn of [options.api, options.investigator, options.executor, ...receivers])
+    for (const fn of [
+      options.api,
+      options.investigator,
+      options.executor,
+      ...signals.map((path) => path.receiver),
+    ])
       fn.addEnvironment('REVERTGUARD_PROJECT_BINDINGS', value);
   }
+  return signals;
 }

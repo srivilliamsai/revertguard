@@ -52,6 +52,18 @@ npm run test:preview
 The browser suites start their own servers and temporary databases. Stop development
 or preview servers before running them. The preview suite uses ports 4173 and 8187.
 
+| Command                    | What it checks                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run lint`             | TypeScript types and Python lint rules, including bugbear checks                                   |
+| `npm run test:recovery`    | Recovery controller and worker regressions, plus CDK assertions for locks, alerts and State backup |
+| `npm run review:files`     | Indexed files against `.gitignore` and explicit confidential labels. Reports filenames only.       |
+| `npm run review:workflows` | GitHub Actions configuration with the pinned actionlint CLI                                        |
+| `npm run review`           | File, workflow, lint, formatting and public evidence checks together                               |
+
+Run the file check after staging a proposed commit. The workflow check uses Go 1.25 or
+later and downloads the pinned actionlint version on first use. GitHub Actions runs both
+checks on pushes and pull requests.
+
 For infrastructure changes:
 
 ```sh

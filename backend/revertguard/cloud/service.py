@@ -17,6 +17,8 @@ from ..models import (
 )
 from .contracts import proposal_hash, validate_proposal
 
+EXECUTION_LEASE_SECONDS = 150
+
 
 class CloudRecoveryService:
     """Cloud controller. The API, investigator and executor run with distinct IAM roles."""
@@ -102,7 +104,7 @@ class CloudRecoveryService:
         item["version"] += 1
 
     def save_and_unlock(self, item):
-        """Commit the final receipt and release only this incident's lock together."""
+        """Commit the final state and release only this incident's lock together."""
         self.store.transact(
             [
                 self.store.put_op(f"INC#{item['id']}", item, item["version"]),
@@ -120,6 +122,70 @@ class CloudRecoveryService:
             ]
         )
         item["version"] += 1
+
+    @staticmethod
+    def matches_approval(record, item, proposal):
+        return (
+            record is not None
+            and record.get("decision") == "approve"
+            and record.get("incident_id") == item["id"]
+            and record.get("owner") == proposal.owner == item["owner"]
+            and record.get("action_hash") == proposal.action_hash
+        )
+
+    def close_undispatched_execution(self, item):
+        """Fence an expired queue entry or worker before releasing its target lock."""
+        phase = item.get("execution_phase")
+        if (
+            item["status"] not in {"executing", "needs_review"}
+            or phase not in {None, "queued", "claimed"}
+            or item.get("execution") is not None
+            or item.get("cache_invalidation_pending")
+            or not item.get("lease_until")
+            or not item.get("proposal")
+            or not self.context_current(item)
+        ):
+            return item
+        proposal = Proposal.model_validate(item["proposal"])
+        now = self.clock()
+        expired = proposal.expires_at <= now
+        lease_elapsed = item["lease_until"] <= now
+        if not lease_elapsed and (not expired or phase == "claimed"):
+            return item
+        decision = self.store.get(f"DECISION#{proposal.id}")
+        if proposal.target_id != self.target_id or not self.matches_approval(
+            decision, item, proposal
+        ):
+            return item
+        consumed = decision.get("consumed")
+        # Older records used the decision's consumption flag before persisting the receipt.
+        if consumed is True:
+            if phase == "queued" or not lease_elapsed:
+                return item
+        elif consumed is not False or phase == "claimed":
+            return item
+        lock = self.store.get(f"LOCK#{self.target_id}")
+        if not lock or lock.get("incident_id") != item["id"] or "uncertain" in lock:
+            return item
+
+        message = (
+            "Approval expired before deployment dispatch."
+            if expired
+            else "Execution stopped before dispatch. A new investigation can be approved."
+        )
+        item.update(
+            status="expired" if expired else "needs_review",
+            execution_phase="cancelled",
+            summary=message,
+            block_reason=message if expired else None,
+        )
+        self.event(item, "error", "Execution closed before dispatch", message)
+        try:
+            # The worker must persist dispatch against this same incident version.
+            self.save_and_unlock(item)
+        except DomainError:
+            return self.load(item["id"], item["owner"])
+        return item
 
     def deployment(self):
         return self.target.snapshot()
@@ -189,6 +255,7 @@ class CloudRecoveryService:
                     self.save(item)
                 except DomainError:
                     item = self.load(incident_id, owner)
+        item = self.close_undispatched_execution(item)
         if (
             item["status"] in {"investigating", "executing"}
             and item.get("lease_until", 0) <= self.clock()
@@ -450,7 +517,14 @@ class CloudRecoveryService:
         validate_proposal(proposal, self.settings, owner, self.clock(), self.target.snapshot())
         approve = decision.decision == "approve"
         item["status"] = "executing" if approve else "rejected"
-        item["lease_until"] = int(self.clock() + 150)
+        if approve:
+            lock = self.store.get(f"LOCK#{self.target_id}")
+            if lock and lock.get("incident_id") and "uncertain" not in lock:
+                previous = self.store.get(f"INC#{lock['incident_id']}")
+                if previous:
+                    self.close_undispatched_execution(previous)
+            item["execution_phase"] = "queued"
+            item["lease_until"] = int(self.clock() + EXECUTION_LEASE_SECONDS)
         self.event(
             item,
             "decision",
@@ -472,7 +546,11 @@ class CloudRecoveryService:
         ]
         if approve:
             # No timed lock stealing: an uncertain execution requires explicit reconciliation.
-            lock = {"pk": f"LOCK#{self.target_id}", "incident_id": incident_id}
+            lock = {
+                "pk": f"LOCK#{self.target_id}",
+                "incident_id": incident_id,
+                "lease_until": item["lease_until"],
+            }
             operations.extend(
                 [
                     {
@@ -492,28 +570,26 @@ class CloudRecoveryService:
         return self.get_incident(incident_id, owner)
 
     def execute(self, incident_id):
-        item = self.load(incident_id)
+        item = self.close_undispatched_execution(self.load(incident_id))
         if (
             not self.context_current(item)
             or item["status"] != "executing"
+            or item.get("execution_phase") not in {None, "queued"}
+            or item.get("execution") is not None
+            or item.get("lease_until", 0) <= self.clock()
             or not item.get("proposal")
         ):
             return
         proposal = Proposal.model_validate(item["proposal"])
         record = self.store.get(f"DECISION#{proposal.id}")
-        if (
-            not record
-            or record["decision"] != "approve"
-            or record["consumed"]
-            or record["owner"] != item["owner"]
-            or record["action_hash"] != proposal.action_hash
-        ):
+        if not self.matches_approval(record, item, proposal) or record.get("consumed") is not False:
             return
         if proposal.expires_at <= self.clock():
-            item.update(status="expired", block_reason="Approval expired before execution began.")
-            self.save_and_unlock(item)
+            self.close_undispatched_execution(item)
             return
         record["consumed"] = True
+        item["execution_phase"] = "claimed"
+        item["lease_until"] = int(self.clock() + EXECUTION_LEASE_SECONDS)
         self.event(
             item,
             "execution",
@@ -526,11 +602,16 @@ class CloudRecoveryService:
                     self.store.put_op(f"DECISION#{proposal.id}", record, record["version"]),
                     self.store.put_op(f"INC#{incident_id}", item, item["version"]),
                     {
-                        "ConditionCheck": {
+                        "Update": {
                             "TableName": self.store.table_name,
                             "Key": self.store.encode({"pk": f"LOCK#{self.target_id}"}),
-                            "ConditionExpression": "incident_id = :id",
-                            "ExpressionAttributeValues": self.store.encode({":id": incident_id}),
+                            "ConditionExpression": (
+                                "incident_id = :id AND attribute_not_exists(uncertain)"
+                            ),
+                            "UpdateExpression": "SET lease_until = :lease",
+                            "ExpressionAttributeValues": self.store.encode(
+                                {":id": incident_id, ":lease": item["lease_until"]}
+                            ),
                         }
                     },
                 ]
@@ -556,6 +637,7 @@ class CloudRecoveryService:
 
             def before_dispatch():
                 nonlocal dispatched
+                item["execution_phase"] = "dispatch_started"
                 if self.connected and self.target.project.connection.kind == "cloudfront":
                     item["cache_invalidation_pending"] = True
                 item["execution"] = ExecutionResult(
@@ -566,10 +648,14 @@ class CloudRecoveryService:
                     health_checks=[],
                     message="Dispatch outcome is uncertain. Read-only reconciliation is required.",
                 ).model_dump()
-                # Keep a durable receipt even if the worker stops immediately after the write.
+                # The receipt and version check precede the first provider mutation.
                 self.save(item)
                 if proposal.expires_at <= self.clock():
                     raise DomainError(410, "approval_expired", "Approval expired before dispatch.")
+                if item["lease_until"] <= self.clock():
+                    raise DomainError(
+                        409, "execution_interrupted", "Execution lease ended before dispatch."
+                    )
                 dispatched = True
 
             result = self.target.rollback(proposal, before_dispatch=before_dispatch)
@@ -648,6 +734,8 @@ class CloudRecoveryService:
             else:
                 item.pop("execution", None)
                 item.pop("cache_invalidation_pending", None)
+                if not dispatched:
+                    item["execution_phase"] = "cancelled"
                 if isinstance(error, DomainError):
                     item.update(
                         status="expired" if error.code == "approval_expired" else "blocked",
@@ -666,6 +754,10 @@ class CloudRecoveryService:
                     )
                 self.event(item, "error", "Execution stopped", item["summary"])
         if release_lock:
-            self.save_and_unlock(item)
+            try:
+                self.save_and_unlock(item)
+            except DomainError:
+                if dispatched or self.load(incident_id).get("execution_phase") != "cancelled":
+                    raise
         else:
             self.save(item)
