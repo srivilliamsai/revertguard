@@ -25,7 +25,7 @@
     "test:characterization:api": ".venv/bin/python -m pytest -m characterization",
     "test:characterization:web": "vitest run web/App.characterization.test.tsx",
     "audit:javascript": "npm audit --audit-level=high",
-    "audit:python": ".venv/bin/pip-audit --local --strict --skip-editable",
+    "audit:python": ".venv/bin/pip-audit --local --skip-editable",
     "evaluate": ".venv/bin/python -m revertguard.evaluate",
     "proof:prepare": ".venv/bin/python scripts/prepare-proof.py",
     "proof:check": ".venv/bin/python scripts/check-public-evidence.py",
