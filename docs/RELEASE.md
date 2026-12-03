@@ -44,10 +44,13 @@ Renew the AWS source login privately as needed.
    ```
 
 4. Review the named change set in CloudFormation and its private `change-set.json`.
-   The wrapper blocks replacement and removal, with an exception for old Lambda or
-   Guardrail versions whose live template explicitly retains them. It always updates
-   the existing stack. Execute only after the concrete plan is approved. The wrapper
-   rechecks the baseline stack, plan, and template before using the exact change set ID.
+   The wrapper requires in-place changes and protects the budget, tables, user pool,
+   keys, and buckets. It records conditional changes for identical Lambda permissions
+   that reference in-place resources, and for a website deployment that only changes
+   its source asset while retaining existing objects. Old Lambda or Guardrail versions
+   can leave the stack when the live template retains them. Execute the concrete plan
+   after approval. The wrapper rechecks the baseline, plan, and template before using
+   the exact change set ID.
 
    ```sh
    npm run cloud:deploy -- execute --profile revertguard-deploy \

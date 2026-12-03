@@ -41,6 +41,7 @@ VERIFICATION_RECORD = "verification.json"
 RELEASE_RETENTION = timedelta(days=30)
 IMMUTABLE_REVISIONS = {"AWS::Lambda::Version", "AWS::Bedrock::GuardrailVersion"}
 PROTECTED_TYPES = {
+    "AWS::Budgets::Budget",
     "AWS::DynamoDB::Table",
     "AWS::Cognito::UserPool",
     "AWS::KMS::Key",
@@ -400,13 +401,64 @@ def check_resource_protection(previous, proposed):
                 raise ValueError(f"Reviewed template must preserve retention for {name}")
 
 
+def conditional_update(resource, previous, proposed, by_id):
+    """Resolve only the two conditional cases used by the existing dev stack."""
+    name = resource["LogicalResourceId"]
+    old = previous.get(name, {})
+    new = proposed.get(name, {})
+    kind = resource["ResourceType"]
+    if old.get("Type") != kind or new.get("Type") != kind:
+        return None
+    if kind == "AWS::Lambda::Permission" and old == new and resource.get("Details"):
+        for detail in resource["Details"]:
+            field = detail.get("Target", {}).get("Name")
+            logical_id, separator, attribute = detail.get("CausingEntity", "").rpartition(".")
+            upstream = by_id.get(logical_id, {})
+            if (
+                detail.get("ChangeSource") != "ResourceAttribute"
+                or detail.get("Evaluation") != "Dynamic"
+                or field not in {"FunctionName", "SourceArn"}
+                or not separator
+                or attribute != "Arn"
+                or old["Properties"].get(field) != {"Fn::GetAtt": [logical_id, "Arn"]}
+                or upstream.get("Action") != "Modify"
+                or upstream.get("Replacement") != "False"
+            ):
+                return None
+        return "Unchanged Lambda permission references ARNs on in-place updates."
+    if kind == "Custom::CDKBucketDeployment" and name.startswith("WebAssetsCustomResource"):
+        old_props, new_props = old["Properties"], new["Properties"]
+        old_keys, new_keys = old_props.get("SourceObjectKeys"), new_props.get("SourceObjectKeys")
+        if (
+            {key: value for key, value in old_props.items() if key != "SourceObjectKeys"}
+            == {key: value for key, value in new_props.items() if key != "SourceObjectKeys"}
+            and isinstance(old_keys, list)
+            and len(old_keys) == 1
+            and isinstance(new_keys, list)
+            and len(new_keys) == 1
+            and old_keys != new_keys
+            and old_props.get("Prune") is False
+            and old_props.get("RetainOnDelete", True) is True
+            and "config.json" in old_props.get("Exclude", [])
+            and old.get("Condition") == new.get("Condition")
+            and resource.get("Details")
+            and all(
+                detail.get("ChangeSource") == "DirectModification"
+                and detail.get("Target", {}).get("Name") == "SourceObjectKeys"
+                for detail in resource["Details"]
+            )
+        ):
+            return "The signed website asset changes. Existing objects are retained."
+    return None
+
+
 def review_changeset(cf, name, prior, change_name, expected_template, revision):
     pages = cf.get_paginator("describe_change_set").paginate(
         ChangeSetName=name,
         StackName=prior["stack_id"],
     )
     previous_template = stack_template(cf, StackName=prior["stack_id"])
-    changes = []
+    resources = []
     change_id = None
     for page in pages:
         if (
@@ -415,39 +467,15 @@ def review_changeset(cf, name, prior, change_name, expected_template, revision):
             or page["ChangeSetName"] != change_name
             or page["Status"] != "CREATE_COMPLETE"
             or page["ExecutionStatus"] != "AVAILABLE"
-            or page.get("IncludeNestedStacks")
+            or page.get("ParentChangeSetId")
+            or page.get("RootChangeSetId") not in (None, page["ChangeSetId"])
         ):
             raise ValueError("The named change set is not executable on the reviewed dev stack")
         if change_id is None:
             change_id = page["ChangeSetId"]
         if change_id != page["ChangeSetId"]:
             raise ValueError("The change set changed while it was being reviewed")
-        for entry in page["Changes"]:
-            resource = entry["ResourceChange"]
-            action, kind = resource["Action"], resource["ResourceType"]
-            logical_id = resource["LogicalResourceId"]
-            existing = previous_template["Resources"].get(logical_id, {})
-            retained_revision = (
-                action == "Remove"
-                and kind in IMMUTABLE_REVISIONS
-                and existing.get("DeletionPolicy") == "Retain"
-            )
-            if (
-                kind == "AWS::CloudFormation::Stack"
-                or (action not in {"Add", "Modify"} and not retained_revision)
-                or (action == "Modify" and resource.get("Replacement") != "False")
-            ):
-                raise ValueError(f"Change set would remove or replace {logical_id} ({kind})")
-            changes.append(
-                {
-                    "id": logical_id,
-                    "type": kind,
-                    "action": action,
-                    "replacement": resource.get("Replacement"),
-                    "scopes": sorted(resource.get("Scope", [])),
-                    "retains_old_revision": retained_revision,
-                }
-            )
+        resources.extend(entry["ResourceChange"] for entry in page["Changes"])
         revisions = [
             param for param in page["Parameters"] if param["ParameterKey"] == "ArtifactRevision"
         ]
@@ -458,6 +486,47 @@ def review_changeset(cf, name, prior, change_name, expected_template, revision):
     proposed = stack_template(cf, StackName=prior["stack_id"], ChangeSetName=change_id)
     if digest(proposed) != expected_template:
         raise ValueError("CloudFormation did not receive the reviewed synthesized template")
+    before, after = previous_template["Resources"], proposed["Resources"]
+    if any(
+        value["Type"] == "AWS::CloudFormation::Stack"
+        for template in (before, after)
+        for value in template.values()
+    ):
+        raise ValueError("A reviewed dev release cannot contain nested stacks")
+    by_id = {resource["LogicalResourceId"]: resource for resource in resources}
+    if len(by_id) != len(resources):
+        raise ValueError("CloudFormation returned duplicate resource changes")
+    changes = []
+    for logical_id, resource in by_id.items():
+        action, kind = resource["Action"], resource["ResourceType"]
+        replacement = resource.get("Replacement")
+        retained_revision = (
+            action == "Remove"
+            and kind in IMMUTABLE_REVISIONS
+            and before.get(logical_id, {}).get("DeletionPolicy") == "Retain"
+        )
+        conditional = (
+            conditional_update(resource, before, after, by_id)
+            if replacement == "Conditional"
+            else None
+        )
+        if (
+            kind == "AWS::CloudFormation::Stack"
+            or (action not in {"Add", "Modify"} and not retained_revision)
+            or (action == "Modify" and replacement != "False" and not conditional)
+        ):
+            raise ValueError(f"Change set would remove or replace {logical_id} ({kind})")
+        changes.append(
+            {
+                "id": logical_id,
+                "type": kind,
+                "action": action,
+                "replacement": replacement,
+                "conditional_review": conditional,
+                "scopes": sorted(resource.get("Scope", [])),
+                "retains_old_revision": retained_revision,
+            }
+        )
     check_resource_protection(previous_template, proposed)
     return {"change_set_id": change_id, "changes": sorted(changes, key=lambda item: item["id"])}
 

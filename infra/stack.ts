@@ -125,15 +125,10 @@ export class RevertGuardStack extends Stack {
         timeUnit: 'MONTHLY',
         budgetLimit: { amount: 40, unit: 'USD' },
       },
-      notificationsWithSubscribers: [
-        { threshold: 50, notificationType: 'ACTUAL' },
-        { threshold: 75, notificationType: 'ACTUAL' },
-        { threshold: 90, notificationType: 'ACTUAL' },
-        { threshold: 100, notificationType: 'FORECASTED' },
-      ].map(({ threshold, notificationType }) => ({
+      notificationsWithSubscribers: [50, 75, 90].map((threshold) => ({
         notification: {
           comparisonOperator: 'GREATER_THAN',
-          notificationType,
+          notificationType: 'ACTUAL',
           threshold,
           thresholdType: 'PERCENTAGE',
         },

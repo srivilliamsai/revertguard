@@ -1,6 +1,7 @@
 """Exercise release provenance and rollback guards without AWS or GitHub sessions."""
 
 import importlib
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,6 +217,104 @@ def test_submitted_template_must_match_reviewed_synthesis(releases):
         releases.review_changeset(
             cloud, "reviewed", {"stack_id": "reviewed-dev-stack"}, "reviewed", "0" * 64, REVISION
         )
+
+
+def test_cdk_nested_review_flag_does_not_allow_nested_resources(releases):
+    for nested_stack in (False, True):
+        cloud, candidate = change_set(
+            releases, "Modify", "AWS::Lambda::Function", replacement="False"
+        )
+        page = cloud.get_paginator.return_value.paginate.return_value[0]
+        page["IncludeNestedStacks"] = True
+        if nested_stack:
+            candidate["Resources"]["Nested"] = {"Type": "AWS::CloudFormation::Stack"}
+        args = (
+            cloud,
+            "reviewed",
+            {"stack_id": "reviewed-dev-stack"},
+            "reviewed",
+            releases.digest(candidate),
+            REVISION,
+        )
+        if nested_stack:
+            with pytest.raises(ValueError, match="nested stacks"):
+                releases.review_changeset(*args)
+        else:
+            assert releases.review_changeset(*args)["changes"][0]["replacement"] == "False"
+
+
+@pytest.mark.parametrize("unsafe", [None, "permission", "upstream_replacement", "pruning"])
+def test_only_known_non_destructive_conditional_changes_are_reviewable(releases, unsafe):
+    cloud, _ = change_set(releases, "Modify", "AWS::Lambda::Permission", replacement="Conditional")
+    permission = {
+        "Type": "AWS::Lambda::Permission",
+        "Properties": {
+            "FunctionName": {"Fn::GetAtt": ["Lambda", "Arn"]},
+            "Principal": "apigateway.amazonaws.com",
+        },
+    }
+    web_id = "WebAssetsCustomResourceFixture"
+    web = {
+        "Type": "Custom::CDKBucketDeployment",
+        "Properties": {
+            "DestinationBucketName": {"Ref": "Site"},
+            "Prune": False,
+            "Exclude": ["config.json"],
+            "SourceObjectKeys": ["before.zip"],
+        },
+    }
+    old = {"Resources": {"Thing": permission, web_id: web}}
+    new = deepcopy(old)
+    new["Resources"][web_id]["Properties"]["SourceObjectKeys"] = ["after.zip"]
+    if unsafe == "permission":
+        new["Resources"]["Thing"]["Properties"]["Principal"] = "events.amazonaws.com"
+    if unsafe == "pruning":
+        new["Resources"][web_id]["Properties"]["Prune"] = True
+    cloud.get_template.side_effect = [{"TemplateBody": old}, {"TemplateBody": new}]
+    page = cloud.get_paginator.return_value.paginate.return_value[0]
+    page["Changes"][0]["ResourceChange"]["Details"] = [
+        {
+            "Target": {"Name": "FunctionName"},
+            "ChangeSource": "ResourceAttribute",
+            "Evaluation": "Dynamic",
+            "CausingEntity": "Lambda.Arn",
+        }
+    ]
+    page["Changes"] += [
+        {
+            "ResourceChange": {
+                "Action": "Modify",
+                "ResourceType": "AWS::Lambda::Function",
+                "LogicalResourceId": "Lambda",
+                "Replacement": "True" if unsafe == "upstream_replacement" else "False",
+            }
+        },
+        {
+            "ResourceChange": {
+                "Action": "Modify",
+                "ResourceType": "Custom::CDKBucketDeployment",
+                "LogicalResourceId": web_id,
+                "Replacement": "Conditional",
+                "Details": [
+                    {"Target": {"Name": "SourceObjectKeys"}, "ChangeSource": "DirectModification"}
+                ],
+            }
+        },
+    ]
+    args = (
+        cloud,
+        "reviewed",
+        {"stack_id": "reviewed-dev-stack"},
+        "reviewed",
+        releases.digest(new),
+        REVISION,
+    )
+    if unsafe:
+        with pytest.raises(ValueError, match="remove or replace"):
+            releases.review_changeset(*args)
+    else:
+        result = releases.review_changeset(*args)
+        assert sum(bool(row["conditional_review"]) for row in result["changes"]) == 2
 
 
 def test_in_place_state_change_cannot_drop_retention(releases):

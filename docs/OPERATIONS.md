@@ -64,9 +64,12 @@ certificate uses the service's standard TLS policy while the parameters are empt
 ## Cost and resource usage
 
 Verify the `RevertGuardBuild` monthly budget and inbox. The existing $40
-account-wide budget sends actual-cost alerts at 50%, 75% and 90%. The reviewed
-template adds a 100% forecast alert. The app's investigation allowance is enforced
-separately by the State transaction. Alert thresholds are notification settings.
+account-wide budget sends actual-cost alerts at 50%, 75% and 90%. Use AWS Budgets
+to add a 100% forecast notification to this existing budget, with the same
+owner-approved recipient. Preserve the budget limit and actual notifications.
+Add the notification through AWS Budgets because CloudFormation replaces the
+budget when its notification list changes. The app enforces the investigation
+allowance through the State transaction. [AWS Budgets notification API](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_CreateNotification.html)
 
 Once the billing owner activates the existing `project` and `environment` cost
 allocation tags, export a dated monthly baseline for `project=revertguard` and
