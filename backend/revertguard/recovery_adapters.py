@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import re
+from contextlib import closing
 from urllib.parse import quote
 
 from .health import matches_expected, probe_https
@@ -226,7 +227,10 @@ class ProjectTarget:
         elif self.connection.kind == "codedeploy":
             location = release.artifact["s3_location"]
             head = self.clients["s3"].head_object(
-                Bucket=location["bucket"], Key=location["key"], VersionId=location["version"]
+                Bucket=location["bucket"],
+                Key=location["key"],
+                VersionId=location["version"],
+                ExpectedBucketOwner=self.project.account_id,
             )
             if (
                 head.get("VersionId") != location["version"]
@@ -568,13 +572,14 @@ class StaticTarget(ProjectTarget):
     def verify_artifact(self, release):
         prefix = release.version.strip("/") + "/"
         s3 = self.clients["s3"]
-        if s3.get_bucket_versioning(Bucket=self.connection.bucket).get("Status") != "Enabled":
+        bucket = {"Bucket": self.connection.bucket, "ExpectedBucketOwner": self.project.account_id}
+        if s3.get_bucket_versioning(**bucket).get("Status") != "Enabled":
             raise DomainError(
                 409,
                 "release_unsealed",
                 "Website recovery requires a versioned, sealed release prefix.",
             )
-        policy = json.loads(s3.get_bucket_policy(Bucket=self.connection.bucket)["Policy"])
+        policy = json.loads(s3.get_bucket_policy(**bucket)["Policy"])
         required = {"s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"}
         denied = set()
         for statement in policy.get("Statement", []):
@@ -602,22 +607,29 @@ class StaticTarget(ProjectTarget):
                     "deletions before using it for recovery."
                 ),
             )
-        manifest = self.clients["s3"].get_object(
-            Bucket=self.connection.bucket,
+        manifest = s3.get_object(
+            **bucket,
             Key=prefix + "release.json",
             VersionId=release.artifact["manifest_version"],
         )
-        body = manifest["Body"].read(100001)
+        with closing(manifest["Body"]) as stream:
+            body = stream.read(100001)
         if len(body) > 100000 or hashlib.sha256(body).hexdigest() != release.artifact["sha256"]:
             raise DomainError(
                 409, "artifact_changed", "The approved website release manifest changed."
             )
-        document = json.loads(body)
-        files = document.get("files", [])
+        try:
+            document = json.loads(body)
+        except (ValueError, UnicodeError) as error:
+            raise DomainError(
+                409, "invalid_manifest", "The release manifest must be JSON."
+            ) from error
+        files = document.get("files") if isinstance(document, dict) else None
         if (
-            document.get("version") != release.artifact["health_version"]
+            not isinstance(files, list)
             or not 1 <= len(files) <= 500
-            or len({row.get("path") for row in files}) != len(files)
+            or document.get("version") != release.artifact["health_version"]
+            or any(not isinstance(row, dict) for row in files)
         ):
             raise DomainError(
                 409,
@@ -628,20 +640,28 @@ class StaticTarget(ProjectTarget):
             *files,
             {"path": "release.json", "version_id": release.artifact["manifest_version"]},
         ]
+        paths = set()
         for asset in files:
             path = asset.get("path", "")
+            version_id = asset.get("version_id")
             if (
-                not re.fullmatch(r"[A-Za-z0-9_./-]+", path)
+                not isinstance(path, str)
+                or not re.fullmatch(r"[A-Za-z0-9_./-]{1,1024}", path)
                 or ".." in path
                 or path.startswith("/")
-                or not asset.get("version_id")
+                or path in paths
+                or not isinstance(version_id, str)
+                or not version_id
+                or version_id == "null"
             ):
                 raise DomainError(
                     409,
                     "invalid_manifest",
                     "Every website asset needs a path and pinned S3 version.",
                 )
-            head = s3.head_object(Bucket=self.connection.bucket, Key=prefix + path)
+            paths.add(path)
+        for asset in files:
+            head = s3.head_object(**bucket, Key=prefix + asset["path"])
             if head.get("VersionId") != asset["version_id"]:
                 raise DomainError(
                     409, "artifact_changed", "A website asset no longer matches its sealed version."

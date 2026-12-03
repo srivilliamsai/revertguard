@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -468,6 +468,13 @@ function Workspace({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const pendingInvestigation = useRef<{
+    owner: string;
+    endpoint: string;
+    description: string;
+    key: string;
+  } | null>(null);
+  const investigationInFlight = useRef(false);
   const connection = useQuery({
     queryKey: ['workspace-connection', session?.owner, projectId],
     queryFn: ({ signal }) => operatorApi<Project>(query, `/projects/${projectId}`, { signal }),
@@ -538,13 +545,27 @@ function Workspace({
   }, [id, current?.status, query]);
   async function investigate(event: React.FormEvent) {
     event.preventDefault();
+    if (!session || investigationInFlight.current) return;
+    investigationInFlight.current = true;
     setBusy(true);
     setError('');
+    const endpoint = `${apiPrefix}/incidents`;
+    const request = { target_id: projectId ?? 'checkout-dev', description };
     try {
-      const result = await operatorPost<Incident>(query, `${apiPrefix}/incidents`, {
-        target_id: projectId ?? 'checkout-dev',
-        description,
-      });
+      let headers: Record<string, string> | undefined;
+      if (runtime.mode === 'cloud') {
+        const previous = pendingInvestigation.current;
+        const key =
+          previous?.owner === session.owner &&
+          previous.endpoint === endpoint &&
+          previous.description === description
+            ? previous.key
+            : crypto.randomUUID();
+        pendingInvestigation.current = { owner: session.owner, endpoint, description, key };
+        headers = { 'Idempotency-Key': key };
+      }
+      const result = await operatorPost<Incident>(query, endpoint, request, headers);
+      pendingInvestigation.current = null;
       query.setQueryData(scopedKey('incident', result.id), result);
       navigate(`${workspacePath}/incidents/${result.id}`);
     } catch (err) {
@@ -552,6 +573,7 @@ function Workspace({
         setError(err instanceof Error ? err.message : 'Unable to investigate. Please try again.');
       }
     } finally {
+      investigationInFlight.current = false;
       setBusy(false);
     }
   }
@@ -907,7 +929,7 @@ function Approval({
     return () => clearInterval(timer);
   }, [incident?.status, incident?.proposal?.expires_at]);
   async function decide(decision: 'approve' | 'reject') {
-    if (!incident?.proposal) return;
+    if (!incident?.proposal || incident.approval_gate) return;
     setBusy(true);
     setError('');
     try {
@@ -987,9 +1009,19 @@ function Approval({
               </div>
             )}
           </dl>
+          {awaiting && incident?.approval_gate && (
+            <ErrorNotice>
+              {incident.approval_gate === 'paused'
+                ? 'The owner has paused recovery. This proposal remains available for review.'
+                : 'The current AWS deployment could not be verified. You can review the recorded proposal while verification is unavailable.'}
+            </ErrorNotice>
+          )}
           {awaiting && (
             <div className={s.approvalButtons}>
-              <Button onClick={() => decide('approve')} disabled={seconds === 0 || busy}>
+              <Button
+                onClick={() => decide('approve')}
+                disabled={seconds === 0 || busy || !!incident?.approval_gate}
+              >
                 {busy ? (
                   <LoaderCircle size={16} className={s.spin} aria-hidden="true" />
                 ) : (
@@ -997,7 +1029,11 @@ function Approval({
                 )}
                 Approve rollback
               </Button>
-              <Button secondary onClick={() => decide('reject')} disabled={seconds === 0 || busy}>
+              <Button
+                secondary
+                onClick={() => decide('reject')}
+                disabled={seconds === 0 || busy || !!incident?.approval_gate}
+              >
                 <X size={15} aria-hidden="true" />
                 Reject proposal
               </Button>

@@ -10,22 +10,27 @@ class CloudDashboardSource:
         self.store, self.run_limit = store, run_limit
 
     def read(self, owner, since, until):
-        records, truncated = self.store.owner_records(owner, since, until)
-        metadata, metadata_truncated = self.store.owner_records(owner, "0000", until)
-        projects = [row for row in metadata if row["_key"].startswith("PROJECT#")]
+        keys, truncated = self.store.owner_keys(owner, since, until)
+        if since == "0000":
+            metadata, metadata_truncated = keys, truncated
+        else:
+            metadata, metadata_truncated = self.store.owner_keys(owner, "0000", until)
+        incident_keys = [
+            key
+            for key in keys
+            if key.startswith("INC#") or (key.startswith("PROJECTDATA#") and "#INC#" in key)
+        ]
+        project_keys = {key for key in metadata if key.startswith("PROJECT#")}
+        project_keys.update(
+            "PROJECT#" + key.split("#")[1]
+            for key in incident_keys
+            if key.startswith("PROJECTDATA#")
+        )
+        rows = self.store.batch_records([*incident_keys, *sorted(project_keys)], owner)
+        projects = [row for row in rows if row["_key"].startswith("PROJECT#")]
         project_by_key = {row["_key"].removeprefix("PROJECT#"): row for row in projects}
-        missing = {
-            row["_key"].split("#")[1]
-            for row in records
-            if row["_key"].startswith("PROJECTDATA#") and "#INC#" in row["_key"]
-        }
-        for row in self.store.batch_records(
-            ["PROJECT#" + key for key in missing.difference(project_by_key)], owner
-        ):
-            projects.append(row)
-            project_by_key[row["_key"].removeprefix("PROJECT#")] = row
         incidents = []
-        for row in records:
+        for row in rows:
             key = row["_key"]
             if key.startswith("INC#"):
                 incidents.append(row | {"_project_id": "sandbox:checkout-dev"})

@@ -37,12 +37,14 @@ jobs:
       - run: npm run format:check
       - run: npm run proof:check
       - run: npm run contracts
-      - run: git diff --exit-code -- artifacts/openapi.json web/generated/schema.d.ts
+      - run: git diff --exit-code -- artifacts/openapi.json artifacts/cloud-openapi.json web/generated/schema.d.ts
       - run: npm run evaluate
 
   recovery:
     name: Recovery conformance
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      artifact-name: ${{ steps.package.outputs.name }}
     steps:
       - *checkout
       - *setup_node
@@ -52,11 +54,33 @@ jobs:
       - name: Build frontend assets for CDK
         run: npm run build
       - run: npm run cloud:build
+      - name: Package the frontend and Lambda release bytes
+        id: package
+        run: |
+          .venv/bin/python scripts/release_bundle.py build --bundle "$RUNNER_TEMP/release.zip" \
+            --revision "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+          printf 'name=candidate-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Import the packaged Lambda on Linux ARM64
+        run: |
+          .venv/bin/python scripts/release_bundle.py smoke-backend --bundle "$RUNNER_TEMP/release.zip" \
+            --revision "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
       - run: npm run test:recovery
-      - run: npm run cloud:synth
+      - name: Synthesize against the packaged Lambda ZIP and frontend
+        env:
+          REVERTGUARD_CI_ARTIFACT: '1'
+        run: npm run cloud:synth
+      - name: Upload the candidate for browser verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ runner.temp }}/release.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   browser:
     name: Browser
+    needs: recovery
     runs-on: ubuntu-latest
     steps:
       - *checkout
@@ -66,7 +90,16 @@ jobs:
       - *install_python
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: npm run test:preview
+      - name: Download the packaged frontend
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.recovery.outputs.artifact-name }}
+          path: ${{ runner.temp }}/candidate
+      - name: Run production preview tests against the packaged frontend
+        run: |
+          .venv/bin/python scripts/release_bundle.py unpack-frontend \
+            --bundle "$RUNNER_TEMP/candidate/release.zip" --revision "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+          npx --no-install playwright test --config playwright.preview.config.ts
 
   local:
     name: local
@@ -85,3 +118,47 @@ jobs:
           printf 'Application and API: %s\nRecovery conformance: %s\nBrowser: %s\n' \
             "$APPLICATION_RESULT" "$RECOVERY_RESULT" "$BROWSER_RESULT"
           [[ "$APPLICATION_RESULT" == success && "$RECOVERY_RESULT" == success && "$BROWSER_RESULT" == success ]]
+
+  release-security:
+    name: Release dependency gate
+    if: >-
+      github.event_name == 'push' && github.repository == 'srivilliamsai/revertguard' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup_node
+      - *setup_uv
+      - run: uv sync --frozen --extra cloud --no-install-project
+      - run: npm run audit:javascript
+      - run: npm run audit:python -- --strict
+
+  release:
+    name: Verified release artifact
+    if: >-
+      github.event_name == 'push' && github.repository == 'srivilliamsai/revertguard' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    needs: [recovery, local, release-security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the candidate tested by CDK and Playwright
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.recovery.outputs.artifact-name }}
+          path: ${{ runner.temp }}/candidate
+      - name: Attest the checked release bundle
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/candidate/release.zip
+      - name: Publish the attested bundle for deployment
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: revertguard-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate/release.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

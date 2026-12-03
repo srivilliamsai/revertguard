@@ -71,6 +71,15 @@ labelled, redacted observations; it does not read private APIs or invoke the age
 The local service refuses nonlocal mode. Cloud authentication uses its separate API
 adapter; development sessions and failure-drill routes do not ship as cloud auth.
 
+The [cloud API contract](../artifacts/cloud-openapi.json) is generated separately.
+Cloud API Gateway verifies the Cognito token. The API checks token type and
+operator membership, then verifies ownership on incident and project records.
+An owner-scoped `Idempotency-Key` on a cloud investigation POST keeps retries on
+the same incident and allowance entry. Keep the key and payload when retrying.
+DynamoDB IAM permissions separate investigator records, approval decisions,
+executor claims and locks. The controller checks the saved decision and the
+executor claims it with an atomic transaction before any provider write.
+
 ## Dashboard reporting boundary
 
 The dashboard reads stored records through a separate reporting service. The SQLite

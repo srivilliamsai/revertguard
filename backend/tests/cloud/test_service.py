@@ -1,9 +1,14 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Lock
 from unittest.mock import Mock
 
 import pytest
+from botocore.exceptions import BotoCoreError
 from revertguard.cloud.api import CloudIncidentCreate
 from revertguard.cloud.contracts import proposal_hash
 from revertguard.cloud.service import CloudRecoveryService
+from revertguard.cloud.store import RECOVERY_CONTROL_KEY
 from revertguard.models import (
     DecisionCreate,
     Deployment,
@@ -89,16 +94,181 @@ def approve(service, incident):
     )
 
 
+def set_recovery_pause(store, paused):
+    store.client.update_item(
+        TableName=store.table_name,
+        Key=store.encode({"pk": RECOVERY_CONTROL_KEY}),
+        UpdateExpression="SET paused = :paused",
+        ExpressionAttributeValues=store.encode({":paused": paused}),
+    )
+
+
+def test_worker_logs_only_aggregate_read_and_model_observations(recovery, capsys):
+    service, _, _, _ = recovery
+    item = investigated(service)
+    log = json.loads(capsys.readouterr().out)
+    assert set(log) == {
+        "event",
+        "status",
+        "model_attempted",
+        "elapsed_ms",
+        "dynamodb_read_requests",
+        "dynamodb_consumed_read_units",
+        "inputTokens",
+        "outputTokens",
+    }
+    assert log["event"] == "investigation_usage"
+    assert log["status"] == "awaiting_approval"
+    assert log["model_attempted"] is True
+    assert log["inputTokens"] == 10 and log["outputTokens"] == 20
+    assert log["dynamodb_read_requests"] >= 3
+    assert log["dynamodb_consumed_read_units"] > 0
+    service.investigate(item.id)
+    assert capsys.readouterr().out == ""
+
+
+def test_manual_request_is_owned_and_recovers_a_committed_response(recovery):
+    service, _, _, _ = recovery
+    request = CloudIncidentCreate(description="Checkout failed after deployment")
+    key = "unique-investigation-key"
+    first = service.create_incident(request, "alice", idempotency_key=key)
+    another_owner = service.create_incident(request, "bob", idempotency_key=key)
+    assert another_owner.id != first.id
+    set_recovery_pause(service.store, True)
+    assert service.create_incident(request, "alice", idempotency_key=key).id == first.id
+    with pytest.raises(DomainError) as mismatch:
+        service.create_incident(
+            CloudIncidentCreate(description="Different incident details"),
+            "alice",
+            idempotency_key=key,
+        )
+    assert mismatch.value.code == "idempotency_conflict"
+    assert service.store.get("BUDGET#BUILD")["count"] == 2
+    assert service.load(first.id)["origin"] == "manual"
+    assert service.store.get(f"JOB#investigate#{first.id}")["incident_id"] == first.id
+    with pytest.raises(DomainError) as rejected:
+        service.create_incident(request, "alice", idempotency_key="short")
+    assert rejected.value.code == "idempotency_key"
+
+
+def test_concurrent_identical_investigations_create_one_job(recovery, monkeypatch):
+    service, _, _, _ = recovery
+    service.settings = service.settings.model_copy(update={"run_limit": 1})
+    store = service.store
+    original_get, original_transact = store.get, store.client.transact_write_items
+    ready = Barrier(2, timeout=5)
+    transaction_lock = Lock()
+
+    def get_after_both_requests_miss(key):
+        record = original_get(key)
+        if key.startswith("REQUEST#") and record is None:
+            ready.wait()
+        return record
+
+    def transact(**kwargs):
+        # Serialize the calls into Moto, which shares an in-memory DynamoDB backend.
+        with transaction_lock:
+            return original_transact(**kwargs)
+
+    monkeypatch.setattr(store, "get", get_after_both_requests_miss)
+    monkeypatch.setattr(store.client, "transact_write_items", transact)
+    request = CloudIncidentCreate(description="Checkout failed after deployment")
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        futures = [
+            workers.submit(
+                service.create_incident, request, "alice", idempotency_key="same-retried-request"
+            )
+            for _ in range(2)
+        ]
+        first, second = [future.result(timeout=10) for future in futures]
+    assert first.id == second.id
+    assert store.get("BUDGET#BUILD")["count"] == 1
+    assert [row["id"] for row in store.for_owner("alice")] == [first.id]
+
+
+def test_unavailable_provider_serves_recorded_incident_and_blocks_decision(recovery):
+    service, target, clock, _ = recovery
+    item = investigated(service)
+    target.alias.side_effect = BotoCoreError()
+    target.snapshot.side_effect = BotoCoreError()
+    visible = service.get_incident(item.id, item.owner)
+    assert visible.status == "awaiting_approval"
+    assert visible.approval_gate == "provider_unavailable"
+    assert visible.proposal == item.proposal and visible.evidence == item.evidence
+    assert service.load(item.id)["status"] == "awaiting_approval"
+    with pytest.raises(DomainError) as unavailable:
+        approve(service, item)
+    assert unavailable.value.status == 503
+    assert unavailable.value.code == "deployment_unavailable"
+    assert service.store.get(f"JOB#execute#{item.id}") is None
+    assert service.store.get(f"DECISION#{item.proposal.id}") is None
+    clock[0] += 301
+    assert service.get_incident(item.id, item.owner).status == "expired"
+    target.rollback.assert_not_called()
+
+
+def test_owner_pause_keeps_history_and_stops_new_approvals_and_investigations(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    request = CloudIncidentCreate(description="Another failing deployment")
+    queued = service.create_incident(request, item.owner)
+    set_recovery_pause(service.store, True)
+    assert service.get_incident(item.id, item.owner).approval_gate == "paused"
+    with pytest.raises(DomainError) as admission:
+        service.create_incident(request, item.owner)
+    assert admission.value.code == "recovery_paused"
+    with pytest.raises(DomainError) as decision:
+        approve(service, item)
+    assert decision.value.code == "recovery_paused"
+    assert service.store.get(f"DECISION#{item.proposal.id}") is None
+    assert service.store.get("BUDGET#BUILD")["count"] == 2
+    service.investigate(queued.id)
+    assert service.load(queued.id)["status"] == "blocked"
+    service.investigator.recommend.assert_called_once()
+    set_recovery_pause(service.store, False)
+    assert service.get_incident(item.id, item.owner).approval_gate is None
+    assert approve(service, item).status == "executing"
+    service.execute(item.id)
+    assert service.get_incident(item.id, item.owner).status == "verified"
+    target.rollback.assert_called_once()
+
+
+def test_pause_between_execution_claim_and_dispatch_stops_the_write(recovery):
+    service, target, _, _ = recovery
+    item = investigated(service)
+    approve(service, item)
+    dispatch = Mock()
+
+    def rollback(_proposal, *, before_dispatch):
+        set_recovery_pause(service.store, True)
+        before_dispatch()
+        dispatch()
+
+    target.rollback.side_effect = rollback
+    service.execute(item.id)
+    dispatch.assert_not_called()
+    assert service.get_incident(item.id, item.owner).status == "blocked"
+    assert service.store.get("LOCK#checkout-dev") is None
+    assert service.store.get(f"CLAIM#{item.proposal.id}")["incident_id"] == item.id
+    set_recovery_pause(service.store, False)
+    service.execute(item.id)
+    dispatch.assert_not_called()
+
+
 def test_approval_executes_once_and_verifies_aws_checks(recovery):
     service, target, _, _ = recovery
     incident = investigated(service)
     assert incident.status == "awaiting_approval"
     target.rollback.assert_not_called()
     approve(service, incident)
+    decision_key = f"DECISION#{incident.proposal.id}"
+    recorded_decision = service.store.get(decision_key)
     service.execute(incident.id)
     service.execute(incident.id)
     assert service.get_incident(incident.id, incident.owner).status == "verified"
     assert target.rollback.call_count == 1
+    assert service.store.get(decision_key) == recorded_decision
+    assert service.store.get(f"CLAIM#{incident.proposal.id}")["owner"] == incident.owner
 
 
 def test_wrong_owner_never_reads_or_decides_an_incident(recovery):
@@ -191,13 +361,70 @@ def test_authenticated_read_reconciles_settled_write_without_reusing_approval(re
     assert result.status == "verified"
     assert result.execution.verified and result.execution.checks_passed == 3
     assert service.load(incident.id)["initial_execution"]["checks_passed"] == 0
-    assert service.store.get(f"DECISION#{incident.proposal.id}")["consumed"] is True
+    assert service.store.get(f"CLAIM#{incident.proposal.id}")["incident_id"] == incident.id
     target.rollback.assert_not_called()
     target.checks.assert_called_once_with("dev")
     count = len(result.events)
     assert len(service.get_incident(incident.id, incident.owner).events) == count
     assert target.checks.call_count == 1
     service.investigator.recommend.assert_called_once()
+
+
+def test_legacy_consumed_decision_still_reconciles_without_a_claim(recovery):
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    store = service.store
+    key = f"DECISION#{incident.proposal.id}"
+    decision = store.get(key)
+    store.replace(key, decision | {"consumed": True}, decision["version"])
+    store.client.delete_item(
+        TableName=store.table_name, Key=store.encode({"pk": f"CLAIM#{incident.proposal.id}"})
+    )
+    assert service.get_incident(incident.id, incident.owner).status == "verified"
+    service.execute(incident.id)
+    target.rollback.assert_not_called()
+
+
+def test_queue_delivery_cannot_reuse_legacy_consumed_decision(recovery):
+    service, target, _, _ = recovery
+    incident = investigated(service)
+    approve(service, incident)
+    key = f"DECISION#{incident.proposal.id}"
+    decision = service.store.get(key)
+    service.store.replace(key, decision | {"consumed": True}, decision["version"])
+    service.execute(incident.id)
+    assert service.store.get(f"CLAIM#{incident.proposal.id}") is None
+    target.rollback.assert_not_called()
+
+
+def test_claim_requires_the_approval_version_seen_by_the_executor(recovery, monkeypatch):
+    service, target, _, _ = recovery
+    incident = investigated(service)
+    approve(service, incident)
+    store = service.store
+    key = f"DECISION#{incident.proposal.id}"
+    original = store.client.transact_write_items
+
+    def advance_decision_version(**kwargs):
+        decision = store.get(key)
+        original(TransactItems=[store.put_op(key, decision, decision["version"])])
+        return original(**kwargs)
+
+    monkeypatch.setattr(store.client, "transact_write_items", advance_decision_version)
+    service.execute(incident.id)
+    assert store.get(f"CLAIM#{incident.proposal.id}") is None
+    assert service.load(incident.id)["execution_phase"] == "queued"
+    target.rollback.assert_not_called()
+
+
+def test_reconciliation_requires_claim_bound_to_the_recorded_incident(recovery):
+    service, target, _, incident = completed_write_with_stale_health(recovery)
+    store = service.store
+    key = f"CLAIM#{incident.proposal.id}"
+    claim = store.get(key)
+    store.replace(key, claim | {"incident_id": "another-incident"}, claim["version"])
+    assert service.get_incident(incident.id, incident.owner).status == "needs_review"
+    target.checks.assert_not_called()
+    target.rollback.assert_not_called()
 
 
 @pytest.mark.parametrize("change", ["owner", "hash", "consumed", "decision", "incident_id"])
@@ -340,7 +567,7 @@ def test_interrupted_claim_releases_lock_after_the_workers_lease(recovery):
     service.execute(first.id)
     assert service.get_incident(first.id, first.owner).status == "needs_review"
     assert service.store.get("LOCK#checkout-dev") is None
-    assert service.store.get(f"DECISION#{first.proposal.id}")["consumed"] is True
+    assert service.store.get(f"CLAIM#{first.proposal.id}")["incident_id"] == first.id
     target.rollback.assert_not_called()
 
 
@@ -369,11 +596,11 @@ def test_stale_worker_is_fenced_when_dispatch_and_cleanup_race(recovery, monkeyp
     replace = service.store.replace
     provider_write = Mock()
 
-    def replace_after_cleanup(key, value, expected):
+    def replace_after_cleanup(key, value, expected, **kwargs):
         if value.get("execution_phase") == "dispatch_started":
             clock[0] += 151
             assert approve(service, second).status == "executing"
-        return replace(key, value, expected)
+        return replace(key, value, expected, **kwargs)
 
     def rollback(proposal, *, before_dispatch):
         before_dispatch()
@@ -738,7 +965,7 @@ def test_incomplete_website_dispatch_keeps_manual_review_even_if_probes_settle(r
     assert target.rollback.call_count == 1
 
 
-def test_gateway_event_routes_preserve_cloud_workflow_and_ownership(recovery):
+def test_gateway_event_routes_preserve_cloud_workflow_and_ownership(recovery, monkeypatch):
     import json
     import time
     from types import SimpleNamespace
@@ -784,16 +1011,20 @@ def test_gateway_event_routes_preserve_cloud_workflow_and_ownership(recovery):
         return response["statusCode"], json.loads(response["body"])
 
     assert call("GET", "/api/session")[1]["mode"] == "cloud"
-    assert call("GET", "/api/health")[1]["mode"] == "cloud"
+    monkeypatch.setenv("REVERTGUARD_RELEASE_REVISION", "invalid-revision")
+    assert call("GET", "/api/health")[1]["release_revision"] == "unverified"
+    monkeypatch.setenv("REVERTGUARD_RELEASE_REVISION", "ab" * 20)
+    assert call("GET", "/api/health")[1]["release_revision"] == "ab" * 20
     assert call("GET", "/api/targets")[0] == 200
     assert (
         call("POST", "/api/incidents", {"description": "A new error", "scenario": "healthy"})[0]
         == 422
     )
-    status, item = call(
-        "POST", "/api/incidents", {"description": "Checkout failed after deployment"}
-    )
+    body = {"description": "Checkout failed after deployment"}
+    headers = {"idempotency-key": "unique-investigation-key"}
+    status, item = call("POST", "/api/incidents", body, extra_headers=headers)
     assert status == 202
+    assert call("POST", "/api/incidents", body, extra_headers=headers) == (202, item)
     service.investigate(item["id"])
     assert call("GET", f"/api/incidents/{item['id']}", owner="bob")[0] == 404
     assert call("GET", "/api/incidents")[1][0]["id"] == item["id"]

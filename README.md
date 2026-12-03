@@ -107,6 +107,8 @@ Supply-chain reports cover OpenSSF Scorecard and dependency advisories.
 
 - [Connect an application](docs/CONNECTING-PROJECTS.md)
 - [AWS setup and deployment](docs/AWS-MIGRATION.md)
+- [Verified releases](docs/RELEASE.md)
+- [Operations and disaster recovery](docs/OPERATIONS.md)
 - [Architecture and API contracts](docs/ARCHITECTURE.md)
 - [Recovery rules and enforcement](docs/RULES.md)
 - [Development and contribution guide](docs/DEVELOPMENT.md)

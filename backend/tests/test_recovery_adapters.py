@@ -223,6 +223,7 @@ def test_codedeploy_binds_ec2_group_s3_version_and_finished_deployment():
         project, release, [release], {"codedeploy": sdk, "s3": s3}, coordinator=guard
     )
     target.control_checks()
+    assert s3.head_object.call_args.kwargs["ExpectedBucketOwner"] == ACCOUNT
     result = target.rollback(proposal_for(target))
     assert result["RevisionId"] == "d-recovery"
     assert sdk.create_deployment.call_args.kwargs["revision"]["s3Location"]["version"] == "version8"
@@ -283,6 +284,7 @@ def test_static_rollback_changes_only_origin_path_and_invalidates_cached_content
     target = ADAPTERS["cloudfront"](project, release, [release], {"cloudfront": cdn, "s3": s3})
     proposal = proposal_for(target)
     target.rollback(proposal)
+    assert all(call.kwargs["ExpectedBucketOwner"] == ACCOUNT for call in s3.mock_calls)
     expected = copy.deepcopy(config)
     expected["Origins"]["Items"][0]["OriginPath"] = "/releases/v8"
     cdn.update_distribution.assert_called_once_with(
@@ -296,6 +298,21 @@ def test_static_rollback_changes_only_origin_path_and_invalidates_cached_content
     with pytest.raises(DomainError, match="Seal the exact"):
         target.rollback(proposal)
     assert cdn.update_distribution.call_count == 1
+    s3.get_bucket_policy.return_value = {"Policy": json.dumps(policy)}
+    for bad_files in (
+        {"path": "index.html", "version_id": "index8"},
+        [{"path": ["index.html"], "version_id": "index8"}],
+        [{"path": "index.html", "version_id": "null"}],
+        [{"path": "release.json", "version_id": "manifest8"}],
+    ):
+        manifest = json.dumps({"version": "v8", "files": bad_files}).encode()
+        release.artifact["sha256"] = hashlib.sha256(manifest).hexdigest()
+        before = s3.head_object.call_count
+        with pytest.raises(DomainError) as error:
+            target.rollback(proposal)
+        assert error.value.code == "invalid_manifest"
+        assert s3.head_object.call_count == before
+        assert cdn.update_distribution.call_count == 1
 
 
 @pytest.mark.parametrize(

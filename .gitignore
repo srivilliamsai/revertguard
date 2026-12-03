@@ -64,6 +64,7 @@ playwright-report/
 # Generated reports stay local; the API contract is a maintained source input.
 /artifacts/*
 !/artifacts/openapi.json
+!/artifacts/cloud-openapi.json
 
 # Private cloud assemblies, connection plans and account-specific output.
 cdk.out/
@@ -88,6 +89,8 @@ cdk.context.json
 !/scripts/deployment-guard.py
 !/scripts/dev.mjs
 !/scripts/prepare-proof.py
+!/scripts/release_bundle.py
+!/scripts/release_deployment.py
 /local-*
 /scratch-*
 
@@ -95,6 +98,7 @@ cdk.context.json
 /*.md
 !/README.md
 !/DESIGN.md
+!/SECURITY.md
 /docs/*
 !/docs/ARCHITECTURE.md
 !/docs/AWS-MIGRATION.md
@@ -103,6 +107,9 @@ cdk.context.json
 !/docs/REFERENCES.md
 !/docs/RULES.md
 !/docs/USER-MANUAL.md
+!/docs/OPERATIONS.md
+!/docs/RECOVERY.md
+!/docs/RELEASE.md
 
 # Assistant settings and local maintainer tools.
 .agents/

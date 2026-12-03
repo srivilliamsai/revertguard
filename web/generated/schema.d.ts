@@ -972,6 +972,8 @@ export interface components {
             execution?: components["schemas"]["ExecutionResult"] | null;
             /** Block Reason */
             block_reason?: string | null;
+            /** Approval Gate */
+            approval_gate?: ("paused" | "provider_unavailable") | null;
             /** Events */
             events?: components["schemas"]["AuditEvent"][];
         };
@@ -1957,7 +1959,9 @@ export interface operations {
     investigate_api_projects__project_id__recovery_incidents_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 project_id: string;
             };

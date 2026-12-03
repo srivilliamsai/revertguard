@@ -1,11 +1,32 @@
 """Single-table DynamoDB storage with conditional writes and a transactional outbox."""
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
 
 from ..models import DomainError
+
+RECOVERY_CONTROL_KEY = "CONTROL#RECOVERY"
+RECOVERY_PAUSED_MESSAGE = "The owner has paused new investigations and rollback execution."
+_read_capacity = ContextVar("revertguard_read_capacity", default=None)
+
+
+@contextmanager
+def observe_dynamo_reads():
+    """Read capacity is scoped to one operation, including its nested stores."""
+    measures = []
+    token = _read_capacity.set(measures)
+    try:
+        yield measures
+    finally:
+        _read_capacity.reset(token)
+
+
+def recovery_paused_error():
+    return DomainError(503, "recovery_paused", RECOVERY_PAUSED_MESSAGE)
 
 
 class DynamoStore:
@@ -22,9 +43,25 @@ class DynamoStore:
     def decode(self, data):
         return {key: self.deserializer.deserialize(value) for key, value in data.items()}
 
+    def read_request(self, action, **kwargs):
+        measures = _read_capacity.get()
+        if measures is None:
+            return action(**kwargs)
+        result = action(**kwargs, ReturnConsumedCapacity="TOTAL")
+        consumed = result.get("ConsumedCapacity")
+        if isinstance(consumed, dict):
+            consumed = [consumed]
+        measures.append(
+            sum(float(entry["CapacityUnits"]) for entry in consumed) if consumed else None
+        )
+        return result
+
     def get(self, key):
-        item = self.client.get_item(
-            TableName=self.table_name, Key=self.encode({"pk": key}), ConsistentRead=True
+        item = self.read_request(
+            self.client.get_item,
+            TableName=self.table_name,
+            Key=self.encode({"pk": key}),
+            ConsistentRead=True,
         ).get("Item")
         if not item:
             return None
@@ -53,14 +90,54 @@ class DynamoStore:
             )
         return {"Put": operation}
 
-    def transact(self, operations):
+    def recovery_paused(self):
+        control = self.get(RECOVERY_CONTROL_KEY)
+        return control is not None and control.get("paused") is not False
+
+    def require_recovery_enabled(self):
+        if self.recovery_paused():
+            raise recovery_paused_error()
+
+    def transact(self, operations, *, require_enabled=False):
+        if require_enabled:
+            operations = [
+                *operations,
+                {
+                    "ConditionCheck": {
+                        "TableName": self.table_name,
+                        "Key": self.encode({"pk": RECOVERY_CONTROL_KEY}),
+                        "ConditionExpression": "attribute_not_exists(pk) OR #paused = :false",
+                        "ExpressionAttributeNames": {"#paused": "paused"},
+                        "ExpressionAttributeValues": self.encode({":false": False}),
+                    }
+                },
+            ]
         try:
             self.client.transact_write_items(TransactItems=operations)
         except ClientError as error:
-            if error.response["Error"]["Code"] in {
+            code = error.response["Error"]["Code"]
+            reasons = error.response.get("CancellationReasons", [])
+            if require_enabled and len(reasons) == len(operations):
+                if reasons[-1].get("Code") == "ConditionalCheckFailed":
+                    raise recovery_paused_error() from error
+            if code in {
                 "TransactionCanceledException",
                 "ConditionalCheckFailedException",
             }:
+                if require_enabled and self.recovery_paused():
+                    raise recovery_paused_error() from error
+                if any(
+                    reason.get("Code")
+                    in {
+                        "TransactionConflict",
+                        "ProvisionedThroughputExceeded",
+                        "ThrottlingError",
+                    }
+                    for reason in reasons
+                ):
+                    raise DomainError(
+                        503, "workflow_busy", "Recovery state is busy. Try the request again."
+                    ) from error
                 raise DomainError(
                     409, "state_changed", "State changed. Refresh and try again."
                 ) from error
@@ -69,8 +146,8 @@ class DynamoStore:
     def put_new(self, key, data):
         self.transact([self.put_op(key, data)])
 
-    def replace(self, key, data, expected):
-        self.transact([self.put_op(key, data, expected)])
+    def replace(self, key, data, expected, *, require_enabled=False):
+        self.transact([self.put_op(key, data, expected)], require_enabled=require_enabled)
 
     def enqueue_incident(self, incident, limit, receipt=None):
         counter = {
@@ -92,7 +169,7 @@ class DynamoStore:
             ]
             if receipt:
                 operations.append(self.put_op(*receipt))
-            self.transact(operations)
+            self.transact(operations, require_enabled=True)
         except DomainError as error:
             if receipt and self.get(receipt[0]):
                 return False
@@ -111,11 +188,13 @@ class DynamoStore:
             "KeyConditionExpression": "#owner = :owner",
             "ExpressionAttributeNames": {"#owner": "owner"},
             "ExpressionAttributeValues": self.encode({":owner": owner}),
+            "ProjectionExpression": "pk",
+            "Select": "SPECIFIC_ATTRIBUTES",
             "ScanIndexForward": False,
         }
         items = []
         while True:
-            page = self.client.query(**args)
+            page = self.read_request(self.client.query, **args)
             for row in page.get("Items", []):
                 key = self.decode(row)["pk"]
                 if not key.startswith(prefix):
@@ -138,7 +217,7 @@ class DynamoStore:
                 }
             }
             for _ in range(3):
-                result = self.client.batch_get_item(RequestItems=pending)
+                result = self.read_request(self.client.batch_get_item, RequestItems=pending)
                 for item in result.get("Responses", {}).get(self.table_name, []):
                     row = self.decode(item)
                     record = json.loads(row["record"]) if "record" in row else row
@@ -161,6 +240,7 @@ class DynamoStore:
                 {":owner": owner, ":since": since, ":until": until}
             ),
             "ProjectionExpression": "pk, #created",
+            "Select": "SPECIFIC_ATTRIBUTES",
             "ScanIndexForward": False,
             "Limit": limit,
         }
@@ -168,12 +248,12 @@ class DynamoStore:
             args["ExclusiveStartKey"] = self.encode(
                 {"owner": owner, "created": anchor[0], "pk": anchor[1]}
             )
-        result = self.client.query(**args)
+        result = self.read_request(self.client.query, **args)
         keys = [(item["created"]["S"], item["pk"]["S"]) for item in result["Items"]]
         end = result.get("LastEvaluatedKey")
         return keys, (end["created"]["S"], end["pk"]["S"]) if end else None
 
-    def owner_records(self, owner, since, until, *, limit=500):
+    def owner_keys(self, owner, since, until, *, limit=500):
         """Use a bounded index read for aggregate reporting."""
         keys, anchor = [], None
         for _ in range(10):
@@ -181,4 +261,8 @@ class DynamoStore:
             keys.extend(key for _, key in rows)
             if not anchor or len(keys) >= limit:
                 break
-        return self.batch_records(keys, owner), bool(anchor)
+        return keys, bool(anchor)
+
+    def owner_records(self, owner, since, until, *, limit=500):
+        keys, truncated = self.owner_keys(owner, since, until, limit=limit)
+        return self.batch_records(keys, owner), truncated

@@ -84,11 +84,17 @@ class ProjectRecoveryStore:
             }
         }
 
-    def transact(self, operations):
-        self.base.transact([*operations, self.config_check()])
+    def recovery_paused(self):
+        return self.base.recovery_paused()
 
-    def replace(self, key, data, expected):
-        self.transact([self.put_op(key, data, expected)])
+    def require_recovery_enabled(self):
+        self.base.require_recovery_enabled()
+
+    def transact(self, operations, *, require_enabled=False):
+        self.base.transact([*operations, self.config_check()], require_enabled=require_enabled)
+
+    def replace(self, key, data, expected, *, require_enabled=False):
+        self.transact([self.put_op(key, data, expected)], require_enabled=require_enabled)
 
     def enqueue_incident(self, incident, limit, receipt=None):
         operations = [
@@ -111,10 +117,12 @@ class ProjectRecoveryStore:
         if receipt:
             operations.append(self.put_op(*receipt))
         try:
-            self.transact(operations)
+            self.transact(operations, require_enabled=True)
         except DomainError as error:
             if receipt and self.get(receipt[0]):
                 return False
+            if error.code != "state_changed":
+                raise
             raise DomainError(
                 409, "event_or_state_changed", "Investigation allowance or project state changed."
             ) from error

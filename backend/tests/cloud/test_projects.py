@@ -86,9 +86,18 @@ def test_project_storage_preserves_release_version_and_namespaces_actions(aws_st
     service = CloudRecoveryService(
         config, scope, target, Mock(), investigator, lambda: 1000, request_guardrails=Mock()
     )
-    item = service.create_incident(
-        CloudIncidentCreate(target_id=project.id, description="Deployment failed"), "alice"
-    )
+    request = CloudIncidentCreate(target_id=project.id, description="Deployment failed")
+    key = "unique-investigation-key"
+    item = service.create_incident(request, "alice", idempotency_key=key)
+    assert service.create_incident(request, "alice", idempotency_key=key).id == item.id
+    with pytest.raises(DomainError) as payload_mismatch:
+        service.create_incident(
+            request.model_copy(update={"description": "Another deployment issue"}),
+            "alice",
+            idempotency_key=key,
+        )
+    assert payload_mismatch.value.code == "idempotency_conflict"
+    assert aws_store.get("BUDGET#BUILD")["count"] == 1
     service.investigate(item.id)
     item = service.get_incident(item.id, "alice")
     assert item.status == "awaiting_approval"
@@ -123,6 +132,8 @@ def test_project_storage_preserves_release_version_and_namespaces_actions(aws_st
     service.execute(item.id)
     service.execute(item.id)
     assert service.get_incident(item.id, "alice").status == "verified"
+    assert scope.get(f"CLAIM#{item.proposal.id}")["incident_id"] == item.id
+    assert aws_store.get(f"CLAIM#{item.proposal.id}") is None
     assert target.rollback.call_count == 1
     assert not metadata.project_busy(project.key)
     paused = project_service.pause(project.id, "alice", 2)

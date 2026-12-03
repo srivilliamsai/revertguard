@@ -260,5 +260,10 @@ def failure_event_handler(event, _context):
             recovery.settings.region,
             tuple(json.loads(os.environ.get("REVERTGUARD_FAILURE_SOURCES", "[]"))),
         )
-    incident = ingest_failure(event, binding, recovery)
+    try:
+        incident = ingest_failure(event, binding, recovery)
+    except DomainError as error:
+        if error.code == "recovery_paused":
+            return {"ignored": True, "reason": "recovery_paused"}
+        raise
     return {"incident_id": incident.id, "status": incident.status, "approval_required": True}

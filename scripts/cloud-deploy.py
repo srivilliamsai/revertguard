@@ -1,14 +1,10 @@
-"""Deploy with the reviewed identity, then configure AgentCore-owned runtime logs."""
+"""Deploy a CI-attested release with the reviewed development identity."""
 
-import argparse
 import json
 import re
-import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-import boto3
 from botocore.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,30 +119,9 @@ def finish_logging_setup(session):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--profile", required=True)
-    args, _ = parser.parse_known_args()
-    manifest = json.loads((ROOT / ".cloud-build/restricted-iam/manifest.json").read_text())
-    account = manifest["account"]
-    if not re.fullmatch(r"\d{12}", account) or manifest["region"] != REGION:
-        raise RuntimeError("Prepare the reviewed account and region before deployment")
-    session = boto3.Session(profile_name=args.profile, region_name=REGION)
-    checked_identity(session, account)
-    subprocess.run(
-        [
-            str(ROOT / "node_modules/.bin/cdk"),
-            "deploy",
-            STACK,
-            "--toolkit-stack-name",
-            "RevertGuardToolkit",
-            "--outputs-file",
-            "infra/outputs.json",
-            *sys.argv[1:],
-        ],
-        cwd=ROOT,
-        check=True,
-    )
-    finish_logging_setup(session)
+    from release_deployment import main as release_main
+
+    release_main(ROOT, checked_identity, finish_logging_setup)
 
 
 if __name__ == "__main__":

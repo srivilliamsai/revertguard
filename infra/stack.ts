@@ -4,7 +4,11 @@ import {
   App,
   ArnFormat,
   Aspects,
+  Aws,
+  CfnCondition,
+  CfnRule,
   DefaultStackSynthesizer,
+  Fn,
   Stack,
   type StackProps,
   CfnOutput,
@@ -13,6 +17,7 @@ import {
   Names,
   RemovalPolicy,
   Tags,
+  Token,
   aws_apigatewayv2 as apigw,
   aws_apigatewayv2_authorizers as authorizers,
   aws_apigatewayv2_integrations as integrations,
@@ -37,6 +42,7 @@ import { brandLogin, configureRegistration } from './operator-login';
 import { addCheckoutFailureSignals, grantFailureSignalState } from './failure-signals';
 import { addConnectedProjects, loadConnectionPlans } from './connected-projects';
 import { addRecoveryMonitoring } from './recovery-monitoring';
+import { grantRecoveryState, grantStateItems } from './state-access';
 
 const root = resolve(import.meta.dirname, '..');
 const readTools = ['get_deployment', 'get_recent_errors', 'get_runbook'];
@@ -106,6 +112,12 @@ export class RevertGuardStack extends Stack {
       maxValue: 250,
       description: 'Lifetime investigation allowance; begin with ten measured cloud runs.',
     });
+    const releaseRevision = new CfnParameter(this, 'ArtifactRevision', {
+      type: 'String',
+      default: 'unverified',
+      allowedPattern: '^(unverified|[0-9a-f]{40})$',
+      description: 'Git commit of the CI-attested RevertGuard release.',
+    });
     new budgets.CfnBudget(this, 'BuildBudget', {
       budget: {
         budgetName: 'RevertGuardBuild',
@@ -113,10 +125,15 @@ export class RevertGuardStack extends Stack {
         timeUnit: 'MONTHLY',
         budgetLimit: { amount: 40, unit: 'USD' },
       },
-      notificationsWithSubscribers: [50, 75, 90].map((threshold) => ({
+      notificationsWithSubscribers: [
+        { threshold: 50, notificationType: 'ACTUAL' },
+        { threshold: 75, notificationType: 'ACTUAL' },
+        { threshold: 90, notificationType: 'ACTUAL' },
+        { threshold: 100, notificationType: 'FORECASTED' },
+      ].map(({ threshold, notificationType }) => ({
         notification: {
           comparisonOperator: 'GREATER_THAN',
-          notificationType: 'ACTUAL',
+          notificationType,
           threshold,
           thresholdType: 'PERCENTAGE',
         },
@@ -312,7 +329,14 @@ export class RevertGuardStack extends Stack {
       REVERTGUARD_GUARDRAIL_ID: guardrail.attrGuardrailId,
       REVERTGUARD_GUARDRAIL_VERSION: guardVersion.attrVersion,
     };
-    const asset = lambda.Code.fromAsset(resolve(root, '.cloud-build/backend'));
+    const asset = lambda.Code.fromAsset(
+      resolve(
+        root,
+        process.env.REVERTGUARD_CI_ARTIFACT === '1'
+          ? '.cloud-build/backend.zip'
+          : '.cloud-build/backend',
+      ),
+    );
     const fn = (id: string, handler: string, environment: Record<string, string>, seconds = 30) =>
       new lambda.Function(this, id, {
         runtime: lambda.Runtime.PYTHON_3_14,
@@ -697,10 +721,43 @@ export class RevertGuardStack extends Stack {
         "function handler(event) { var r=event.request; if (r.uri==='/' || r.uri==='/proof' || r.uri==='/proof/' || r.uri==='/app' || r.uri.indexOf('/app/')===0 || r.uri==='/auth/callback') { r.uri='/index.html'; } return r; }",
       ),
     });
+    const websiteHost = new CfnParameter(this, 'WebsiteHostname', {
+      type: 'String',
+      default: '',
+      allowedPattern:
+        '^(?:|(?=.{1,253}$)(?!.*\\.cloudfront\\.net$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63})$',
+      description: 'Owner-approved website hostname covered by ViewerCertificateArn.',
+    });
+    const viewerCertificate = new CfnParameter(this, 'ViewerCertificateArn', {
+      type: 'String',
+      default: '',
+      allowedPattern: `^(?:|arn:aws:acm:us-east-1:${this.account}:certificate/[a-f0-9-]{36})$`,
+      description: 'Issued ACM certificate from this account in us-east-1.',
+    });
+    const defaultHost = Fn.conditionEquals(websiteHost.valueAsString, '');
+    const defaultCertificate = Fn.conditionEquals(viewerCertificate.valueAsString, '');
+    new CfnRule(this, 'ViewerCertificatePair', {
+      assertions: [
+        {
+          assert: Fn.conditionOr(
+            Fn.conditionAnd(defaultHost, defaultCertificate),
+            Fn.conditionNot(Fn.conditionOr(defaultHost, defaultCertificate)),
+          ),
+          assertDescription:
+            'Provide both WebsiteHostname and ViewerCertificateArn, or leave both empty.',
+        },
+      ],
+    });
+    const customViewer = new CfnCondition(this, 'CustomWebsiteViewer', {
+      expression: Fn.conditionNot(defaultHost),
+    });
+    const websiteOrigin = origins.S3BucketOrigin.withOriginAccessControl(website, {
+      originAccessControl,
+    });
     const cdn = new cloudfront.Distribution(this, 'WebsiteCDN', {
       defaultRootObject: 'index.html',
       defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(website, { originAccessControl }),
+        origin: websiteOrigin,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
         functionAssociations: [
@@ -708,6 +765,12 @@ export class RevertGuardStack extends Stack {
         ],
       },
       additionalBehaviors: {
+        '/release.json': {
+          origin: websiteOrigin,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        },
         '/api/*': {
           origin: new origins.HttpOrigin(`${api.apiId}.execute-api.${this.region}.amazonaws.com`),
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
@@ -717,6 +780,25 @@ export class RevertGuardStack extends Stack {
         },
       },
     });
+    const distribution = cdn.node.defaultChild as cloudfront.CfnDistribution;
+    distribution.addPropertyOverride(
+      'DistributionConfig.Aliases',
+      Fn.conditionIf(customViewer.logicalId, [websiteHost.valueAsString], Aws.NO_VALUE),
+    );
+    distribution.addPropertyOverride(
+      'DistributionConfig.ViewerCertificate',
+      Fn.conditionIf(
+        customViewer.logicalId,
+        {
+          AcmCertificateArn: viewerCertificate.valueAsString,
+          MinimumProtocolVersion: 'TLSv1.2_2025',
+          SslSupportMethod: 'sni-only',
+        },
+        Aws.NO_VALUE,
+      ),
+    );
+    const defaultSite = `https://${cdn.distributionDomainName}`;
+    const customSite = `https://${websiteHost.valueAsString}`;
     const appClient = pool.addClient('Browser', {
       generateSecret: false,
       preventUserExistenceErrors: true,
@@ -726,8 +808,16 @@ export class RevertGuardStack extends Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
-        callbackUrls: [`https://${cdn.distributionDomainName}/auth/callback`],
-        logoutUrls: [`https://${cdn.distributionDomainName}/`],
+        callbackUrls: [
+          `${defaultSite}/auth/callback`,
+          Token.asString(
+            Fn.conditionIf(customViewer.logicalId, `${customSite}/auth/callback`, Aws.NO_VALUE),
+          ),
+        ],
+        logoutUrls: [
+          `${defaultSite}/`,
+          Token.asString(Fn.conditionIf(customViewer.logicalId, `${customSite}/`, Aws.NO_VALUE)),
+        ],
       },
     });
     brandLogin(this, pool, appClient, domain);
@@ -742,9 +832,10 @@ export class RevertGuardStack extends Stack {
       REVERTGUARD_RUN_LIMIT: runLimit.valueAsString,
     };
     const apiFunction = fn('Api', 'api_handler', env);
+    apiFunction.addEnvironment('REVERTGUARD_RELEASE_REVISION', releaseRevision.valueAsString);
     apiFunction.addEnvironment('REGISTRATION_TABLE', registration.ledger.tableName);
     apiFunction.addEnvironment('PUBLIC_REGISTRATION', registration.mode);
-    registration.ledger.grant(apiFunction, 'dynamodb:GetItem');
+    grantStateItems(apiFunction, registration.ledger, ['GetItem'], [`SIGNUPS#${pool.userPoolId}`]);
     const worker = fn('Investigator', 'investigation_handler', env, 120);
     const executor = fn('Executor', 'executor_handler', env, 90);
     const failureReceiver = fn('FailureReceiver', 'failure_event_handler', env);
@@ -763,10 +854,8 @@ export class RevertGuardStack extends Stack {
       investigator: worker,
       executor,
     });
-    for (const f of [apiFunction, worker, executor]) {
-      table.grantReadWriteData(f);
-      readTarget(f);
-    }
+    grantRecoveryState(table, apiFunction, worker, executor, connectionPlans);
+    for (const f of [apiFunction, worker, executor]) readTarget(f);
     sandbox.logGroup.grant(worker, 'logs:FilterLogEvents');
     runbooks.grantRead(worker, 'lambda-rollback-1.0.txt');
     applyGuardrail(worker);
@@ -851,6 +940,8 @@ export class RevertGuardStack extends Stack {
       outbox: dispatch,
       outboxFailures,
       signals: [checkoutSignals, ...connectedSignals],
+      apiId: api.apiId,
+      distributionId: cdn.distributionId,
     });
     const integration = new integrations.HttpLambdaIntegration('ApiIntegration', apiFunction);
     new apigw.HttpRoute(this, 'HealthRoute', {
@@ -880,6 +971,40 @@ export class RevertGuardStack extends Stack {
     });
     const stage = httpStage.node.defaultChild as apigw.CfnStage;
     stage.defaultRouteSettings = { throttlingBurstLimit: 20, throttlingRateLimit: 10 };
+    const accessLogging = new CfnParameter(this, 'ApiAccessLogging', {
+      type: 'String',
+      default: 'disabled',
+      allowedValues: ['disabled', 'enabled'],
+      description:
+        'Enable with approved CloudWatch Logs delivery permissions for the bound HTTP API.',
+    });
+    const accessLogsEnabled = new CfnCondition(this, 'ApiAccessLogsEnabled', {
+      expression: Fn.conditionEquals(accessLogging.valueAsString, 'enabled'),
+    });
+    const apiAccessLogs = logGroup('ApiAccess', `${this.stackName}-ApiAccess`);
+    stage.node.addDependency(apiAccessLogs);
+    stage.addPropertyOverride(
+      'AccessLogSettings',
+      Fn.conditionIf(
+        accessLogsEnabled.logicalId,
+        {
+          DestinationArn: this.formatArn({
+            service: 'logs',
+            resource: 'log-group',
+            resourceName: apiAccessLogs.logGroupName,
+            arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+          }),
+          Format: JSON.stringify({
+            requestId: '$context.requestId',
+            route: '$context.routeKey',
+            status: '$context.status',
+            responseLatencyMs: '$context.responseLatency',
+            integrationLatencyMs: '$context.integrationLatency',
+          }),
+        },
+        Aws.NO_VALUE,
+      ),
+    );
     const upload = new deployment.BucketDeployment(this, 'WebAssets', {
       destinationBucket: website,
       sources: [deployment.Source.asset(resolve(root, 'dist'))],
@@ -906,7 +1031,9 @@ export class RevertGuardStack extends Stack {
     });
     runtimeConfig.node.addDependency(upload, harness);
     const outputs: Record<string, string> = {
-      WebsiteUrl: `https://${cdn.distributionDomainName}`,
+      WebsiteUrl: Token.asString(Fn.conditionIf(customViewer.logicalId, customSite, defaultSite)),
+      ReleaseRevision: releaseRevision.valueAsString,
+      ApiFunctionName: apiFunction.functionName,
       UserPoolId: pool.userPoolId,
       ClientId: appClient.userPoolClientId,
       HarnessArn: harness.attrArn,

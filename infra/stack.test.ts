@@ -19,6 +19,151 @@ const statements = (role: string) =>
     .flatMap(([, value]) => value.Properties.PolicyDocument.Statement);
 
 describe('AWS infrastructure boundaries', () => {
+  it('isolates decisions, execution claims and the emergency control record', () => {
+    const stateArn = { 'Fn::GetAtt': ['State1C20CC9A', 'Arn'] };
+    const stateStatements = (role: string, action: string) =>
+      statements(role).filter(
+        (row) =>
+          [row.Action].flat().includes(`dynamodb:${action}`) &&
+          [row.Resource]
+            .flat()
+            .some((resource) => JSON.stringify(resource) === JSON.stringify(stateArn)),
+      );
+    const allowed = (role: string, action: string) =>
+      stateStatements(role, action).flatMap(
+        (row) => row.Condition['ForAllValues:StringLike']['dynamodb:LeadingKeys'],
+      );
+    const investigator = 'InvestigatorServiceRole';
+    const executor = 'ExecutorServiceRole';
+    const api = 'ApiServiceRole';
+    expect(allowed(investigator, 'GetItem')).toEqual(['INC#*', 'CONTROL#RECOVERY']);
+    expect(allowed(investigator, 'PutItem')).toEqual(['INC#*']);
+    expect(allowed(investigator, 'DeleteItem')).toEqual([]);
+    expect(allowed(executor, 'PutItem')).toEqual(['INC#*', 'CLAIM#*']);
+    expect(allowed(executor, 'ConditionCheckItem')).toEqual(['CONTROL#RECOVERY', 'DECISION#*']);
+    expect(allowed(executor, 'DeleteItem')).toEqual(['LOCK#checkout-dev']);
+    expect(allowed(api, 'GetItem')).toContain('CLAIM#*');
+    expect(allowed(api, 'PutItem')).toContain('DECISION#*');
+    expect(allowed(api, 'PutItem')).not.toContain('CLAIM#*');
+    for (const role of [api, investigator, executor, 'FailureReceiverServiceRole']) {
+      const items = [
+        'GetItem',
+        'PutItem',
+        'UpdateItem',
+        'DeleteItem',
+        'BatchGetItem',
+        'ConditionCheckItem',
+      ];
+      for (const action of items) {
+        for (const statement of stateStatements(role, action)) {
+          expect(statement.Condition.Null['dynamodb:LeadingKeys']).toBe('false');
+        }
+      }
+      expect(stateStatements(role, 'Scan')).toEqual([]);
+      expect(stateStatements(role, 'BatchWriteItem')).toEqual([]);
+      for (const action of ['PutItem', 'UpdateItem', 'DeleteItem']) {
+        expect(allowed(role, action)).not.toContain('CONTROL#RECOVERY');
+      }
+    }
+    const query = stateStatements(api, 'Query');
+    expect(query).toHaveLength(1);
+    expect(query[0].Condition).toMatchObject({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['pk', 'owner', 'created'] },
+      StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+      Null: { 'dynamodb:Attributes': 'false' },
+    });
+    expect(JSON.stringify(query[0].Resource)).toContain('/index/ByOwner');
+    expect(stateStatements(investigator, 'Query')).toEqual([]);
+    expect(stateStatements(executor, 'Query')).toEqual([]);
+  });
+
+  it('installs service alarms and supports redacted API access logs with approved permissions', () => {
+    const [, stage] = entries('AWS::ApiGatewayV2::Stage')[0];
+    expect(stage.Properties.DefaultRouteSettings).toEqual({
+      ThrottlingBurstLimit: 20,
+      ThrottlingRateLimit: 10,
+    });
+    const [condition, logSettings, disabled] = stage.Properties.AccessLogSettings['Fn::If'];
+    expect(condition).toBe('ApiAccessLogsEnabled');
+    expect(disabled).toEqual({ Ref: 'AWS::NoValue' });
+    expect(json.Parameters.ApiAccessLogging.Default).toBe('disabled');
+    expect(JSON.parse(logSettings.Format)).toEqual({
+      requestId: '$context.requestId',
+      route: '$context.routeKey',
+      status: '$context.status',
+      responseLatencyMs: '$context.responseLatency',
+      integrationLatencyMs: '$context.integrationLatency',
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: 'TestRevertGuard-ApiAccess',
+      RetentionInDays: 14,
+      KmsKeyId: Match.anyValue(),
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'TestRevertGuard-recovery-ApiServerErrors',
+      Namespace: 'AWS/ApiGateway',
+      MetricName: '5xx',
+      Dimensions: [
+        { Name: 'ApiId', Value: { Ref: 'ApprovedHttpApiId' } },
+        { Name: 'Stage', Value: '$default' },
+      ],
+      Threshold: 3,
+      AlarmActions: Match.anyValue(),
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'TestRevertGuard-recovery-ApiLatency',
+      MetricName: 'Latency',
+      ExtendedStatistic: 'p95',
+      EvaluateLowSampleCountPercentile: 'ignore',
+      Threshold: 2000,
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'TestRevertGuard-recovery-PublicServerErrorRate',
+      Namespace: 'AWS/CloudFront',
+      MetricName: '5xxErrorRate',
+      Dimensions: Match.arrayWith([{ Name: 'Region', Value: 'Global' }]),
+    });
+  });
+
+  it('keeps default sign-in and supports an approved TLS 1.2+ hostname and release proof', () => {
+    const [, row] = entries('AWS::CloudFront::Distribution')[0];
+    const distribution = row.Properties.DistributionConfig;
+    expect(distribution.ViewerCertificate['Fn::If']).toEqual([
+      'CustomWebsiteViewer',
+      {
+        AcmCertificateArn: { Ref: 'ViewerCertificateArn' },
+        MinimumProtocolVersion: 'TLSv1.2_2025',
+        SslSupportMethod: 'sni-only',
+      },
+      { Ref: 'AWS::NoValue' },
+    ]);
+    expect(distribution.Aliases['Fn::If'][1]).toEqual([{ Ref: 'WebsiteHostname' }]);
+    expect(json.Rules.ViewerCertificatePair.Assertions).toHaveLength(1);
+    expect(json.Parameters.WebsiteHostname.Default).toBe('');
+    expect(json.Parameters.ViewerCertificateArn.Default).toBe('');
+    expect(distribution.CacheBehaviors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          PathPattern: '/release.json',
+          ViewerProtocolPolicy: 'https-only',
+          CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
+        }),
+      ]),
+    );
+    const [, client] = entries('AWS::Cognito::UserPoolClient')[0];
+    expect(JSON.stringify(client.Properties.CallbackURLs[0])).toContain('DomainName');
+    expect(client.Properties.CallbackURLs[1]['Fn::If'][0]).toBe('CustomWebsiteViewer');
+    expect(client.Properties.LogoutURLs[1]['Fn::If'][0]).toBe('CustomWebsiteViewer');
+    expect(json.Parameters.ArtifactRevision.Default).toBe('unverified');
+    expect(json.Outputs.ReleaseRevision.Value).toEqual({ Ref: 'ArtifactRevision' });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'revertguard.cloud.handlers.api_handler',
+      Environment: {
+        Variables: Match.objectLike({ REVERTGUARD_RELEASE_REVISION: { Ref: 'ArtifactRevision' } }),
+      },
+    });
+  });
+
   it('keeps automatic investigations inactive until an exact owner is configured', () => {
     expect(json.Parameters.AutomaticIncidentOwner.Default).toBe('DISABLED');
     for (const id of ['CheckoutFailureRule', 'CheckoutErrors', 'FailureSignalDLQ']) {
@@ -209,6 +354,7 @@ describe('AWS infrastructure boundaries', () => {
         Action: 'dynamodb:GetItem',
         Condition: {
           'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['LOCK#checkout-dev'] },
+          Null: { 'dynamodb:LeadingKeys': 'false' },
         },
       }),
     ]);
@@ -525,7 +671,11 @@ describe('AWS infrastructure boundaries', () => {
     const distribution = entries('AWS::CloudFront::Distribution')[0][1].Properties
       .DistributionConfig;
     expect(distribution.CustomErrorResponses ?? []).toEqual([]);
-    expect(distribution.CacheBehaviors[0]).toMatchObject({
+    expect(
+      distribution.CacheBehaviors.find(
+        (row: { PathPattern: string }) => row.PathPattern === '/api/*',
+      ),
+    ).toMatchObject({
       PathPattern: '/api/*',
       CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
       OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',

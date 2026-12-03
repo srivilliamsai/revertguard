@@ -1,8 +1,10 @@
 import copy
+import json
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
+from revertguard.cloud import handlers
 from revertguard.cloud.service import CloudRecoveryService
 from revertguard.failure_events import FailureBinding, ingest_failure, validate_failure_event
 from revertguard.models import DomainError
@@ -96,3 +98,23 @@ def test_receipt_budget_incident_and_investigation_job_commit_once(aws_store):
     assert len(aws_store.for_owner(OWNER)) == 1
     investigator.recommend.assert_not_called()
     target.snapshot.assert_not_called()
+
+
+def test_failure_receiver_respects_owner_pause_without_consuming_allowance(aws_store, monkeypatch):
+    recovery = CloudRecoveryService(
+        settings(), aws_store, Mock(), Mock(), Mock(), lambda: 1000, request_guardrails=Mock()
+    )
+    monkeypatch.delenv("REVERTGUARD_PROJECT_KEY", raising=False)
+    monkeypatch.setenv("REVERTGUARD_FAILURE_OWNER", OWNER)
+    monkeypatch.setenv("REVERTGUARD_FAILURE_SOURCES", json.dumps([ALARM]))
+    monkeypatch.setattr(handlers, "service", lambda: recovery)
+    aws_store.client.put_item(
+        TableName=aws_store.table_name,
+        Item=aws_store.encode({"pk": "CONTROL#RECOVERY", "paused": True}),
+    )
+    assert handlers.failure_event_handler(event_at(), None) == {
+        "ignored": True,
+        "reason": "recovery_paused",
+    }
+    assert aws_store.get("BUDGET#BUILD") is None
+    assert aws_store.for_owner(OWNER) == []

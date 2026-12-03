@@ -8,13 +8,13 @@ import {
   Stack,
   aws_cloudwatch as cloudwatch,
   aws_dynamodb as dynamodb,
-  aws_iam as iam,
   aws_events as eventbridge,
   aws_events_targets as targets,
   aws_lambda as lambda,
   aws_logs as logs,
   aws_sqs as sqs,
 } from 'aws-cdk-lib';
+import { grantStateItems, recoveryControlKey } from './state-access';
 
 export interface FailureSignalPath {
   id: string;
@@ -31,51 +31,27 @@ export function grantFailureSignalState(
 ) {
   const prefix = projectKey ? `PROJECTDATA#${projectKey}#` : '';
   const readKeys = [
+    recoveryControlKey,
     `${prefix}INC#*`,
     `${prefix}SIGNAL#*`,
     ...(projectKey
       ? [`PROJECT#${projectKey}`, ...releaseIds.map((id) => `RELEASE#${projectKey}#${id}`)]
       : []),
   ];
-  receiver.addToRolePolicy(
-    new iam.PolicyStatement({
-      actions: ['dynamodb:GetItem'],
-      resources: [table.tableArn],
-      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': readKeys } },
-    }),
+  grantStateItems(receiver, table, ['GetItem'], readKeys);
+  grantStateItems(
+    receiver,
+    table,
+    ['PutItem'],
+    [`${prefix}INC#*`, `${prefix}SIGNAL#*`, `${prefix}JOB#investigate#*`],
   );
-  receiver.addToRolePolicy(
-    new iam.PolicyStatement({
-      actions: ['dynamodb:PutItem'],
-      resources: [table.tableArn],
-      conditions: {
-        'ForAllValues:StringLike': {
-          'dynamodb:LeadingKeys': [
-            `${prefix}INC#*`,
-            `${prefix}SIGNAL#*`,
-            `${prefix}JOB#investigate#*`,
-          ],
-        },
-      },
-    }),
+  grantStateItems(receiver, table, ['UpdateItem'], ['BUDGET#BUILD']);
+  grantStateItems(
+    receiver,
+    table,
+    ['ConditionCheckItem'],
+    [recoveryControlKey, ...(projectKey ? [`PROJECT#${projectKey}`] : [])],
   );
-  receiver.addToRolePolicy(
-    new iam.PolicyStatement({
-      actions: ['dynamodb:UpdateItem'],
-      resources: [table.tableArn],
-      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['BUDGET#BUILD'] } },
-    }),
-  );
-  if (projectKey)
-    receiver.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['dynamodb:ConditionCheckItem'],
-        resources: [table.tableArn],
-        conditions: {
-          'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`PROJECT#${projectKey}`] },
-        },
-      }),
-    );
   table.encryptionKey?.grantEncryptDecrypt(receiver);
 }
 

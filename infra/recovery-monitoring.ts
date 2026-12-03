@@ -33,6 +33,8 @@ interface MonitoringOptions {
   outbox: lambda.Function;
   outboxFailures: sqs.Queue;
   signals: FailureSignalPath[];
+  apiId: string;
+  distributionId: string;
 }
 
 export function addRecoveryMonitoring(stack: Stack, options: MonitoringOptions) {
@@ -74,6 +76,41 @@ export function addRecoveryMonitoring(stack: Stack, options: MonitoringOptions) 
   };
   const period = Duration.minutes(1);
   const maximum = { period, statistic: 'Maximum' };
+  const apiMetric = (metricName: string, statistic: string) =>
+    new cloudwatch.Metric({
+      namespace: 'AWS/ApiGateway',
+      metricName,
+      dimensionsMap: { ApiId: options.apiId, Stage: '$default' },
+      statistic,
+      period,
+    });
+  notify('ApiServerErrors', {
+    metric: apiMetric('5xx', 'Sum'),
+    threshold: 3,
+    evaluationPeriods: 1,
+    alarmDescription:
+      'Three or more HTTP API server errors in one minute. Check API and Lambda logs.',
+  });
+  notify('ApiLatency', {
+    metric: apiMetric('Latency', 'p95'),
+    threshold: 2_000,
+    evaluationPeriods: 3,
+    evaluateLowSampleCountPercentile: 'ignore',
+    alarmDescription: 'HTTP API p95 latency is above two seconds for three minutes.',
+  });
+  notify('PublicServerErrorRate', {
+    metric: new cloudwatch.Metric({
+      namespace: 'AWS/CloudFront',
+      metricName: '5xxErrorRate',
+      dimensionsMap: { DistributionId: options.distributionId, Region: 'Global' },
+      statistic: 'Average',
+      period,
+    }),
+    threshold: 5,
+    evaluationPeriods: 3,
+    alarmDescription:
+      'CloudFront server errors reach five percent for three minutes. Check public health and origin status.',
+  });
   const deadLetters = (id: string, queue: sqs.Queue, enabled?: CfnCondition) =>
     notify(
       `${id}DeadLetters`,
@@ -137,7 +174,10 @@ export function addRecoveryMonitoring(stack: Stack, options: MonitoringOptions) 
     new iam.PolicyStatement({
       actions: ['dynamodb:GetItem'],
       resources: [state.tableArn],
-      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': lockKeys } },
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': lockKeys },
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
     }),
   );
   state.encryptionKey?.grantDecrypt(lockMonitor);

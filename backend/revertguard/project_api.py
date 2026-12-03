@@ -90,22 +90,38 @@ def add_project_routes(app, operator, projects, recovery_factory):
 
     @app.post("/api/projects/{project_id}/recovery/incidents", status_code=202)
     def investigate(
-        project_id: str, body: ProjectIncidentCreate, tasks: BackgroundTasks, owner: Owner
+        project_id: str,
+        body: ProjectIncidentCreate,
+        tasks: BackgroundTasks,
+        owner: Owner,
+        idempotency_key: Annotated[str | None, Header()] = None,
     ) -> Incident:
         service = recovery(project_id, owner)
         if body.target_id != project_id:
             raise DomainError(403, "target_denied", "Choose the registered project target.")
-        request = IncidentCreate(**body.model_dump()) if projects.mode == "local" else body
-        result = service.create_incident(request, owner)
-        if projects.mode == "local":
-            tasks.add_task(service.investigate, result.id)
+        if projects.mode != "local":
+            return service.create_incident(body, owner, idempotency_key=idempotency_key)
+        result = service.create_incident(IncidentCreate(**body.model_dump()), owner)
+        tasks.add_task(service.investigate, result.id)
         return result
 
     @app.get("/api/projects/{project_id}/recovery/incidents/{incident_id}")
     def incident(project_id: str, incident_id: str, owner: Owner) -> Incident:
         project = projects.get(project_id, owner)
         if project.status in {"active", "simulation"} and project.healthy_release_id:
-            return recovery_factory(project).get_incident(incident_id, owner)
+            try:
+                service = recovery_factory(project)
+            except DomainError as error:
+                if error.code not in {
+                    "permissions_pending",
+                    "release_pending",
+                    "connection_inactive",
+                }:
+                    raise
+                return projects.store.recorded_incident(project, incident_id).model_copy(
+                    update={"approval_gate": "provider_unavailable"}
+                )
+            return service.get_incident(incident_id, owner)
         return projects.store.recorded_incident(project, incident_id)
 
     @app.get("/api/projects/{project_id}/recovery/incidents/{incident_id}/events")

@@ -1,0 +1,3457 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RevertGuard AWS API",
+    "version": "0.2.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudHealth"
+                }
+              }
+            }
+          }
+        },
+        "x-revertguard-access": "public"
+      }
+    },
+    "/api/registration-status": {
+      "get": {
+        "summary": "Availability",
+        "operationId": "availability_api_registration_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationAvailability"
+                }
+              }
+            }
+          }
+        },
+        "x-revertguard-access": "public"
+      }
+    },
+    "/api/access-status": {
+      "get": {
+        "summary": "Access Status",
+        "operationId": "access_status_api_access_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "authenticated",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/session": {
+      "get": {
+        "summary": "Session",
+        "operationId": "session_api_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/targets": {
+      "get": {
+        "summary": "Targets",
+        "operationId": "targets_api_targets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Deployment"
+                  },
+                  "type": "array",
+                  "title": "Response Targets Api Targets Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/stats": {
+      "get": {
+        "summary": "Stats",
+        "operationId": "stats_api_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/incidents": {
+      "post": {
+        "summary": "Create",
+        "operationId": "create_api_incidents_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudIncidentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      },
+      "get": {
+        "summary": "Incidents",
+        "operationId": "incidents_api_incidents_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Incident"
+                  },
+                  "title": "Response Incidents Api Incidents Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/incidents/{incident_id}": {
+      "get": {
+        "summary": "Incident",
+        "operationId": "incident_api_incidents__incident_id__get",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/incidents/{incident_id}/events": {
+      "get": {
+        "summary": "Events",
+        "operationId": "events_api_incidents__incident_id__events_get",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/incidents/{incident_id}/decision": {
+      "post": {
+        "summary": "Decide",
+        "operationId": "decide_api_incidents__incident_id__decision_post",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "summary": "List Projects",
+        "operationId": "list_projects_api_projects_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Project"
+                  },
+                  "type": "array",
+                  "title": "Response List Projects Api Projects Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Register Project",
+        "operationId": "register_project_api_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}": {
+      "get": {
+        "summary": "Get Project",
+        "operationId": "get_project_api_projects__project_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/releases": {
+      "get": {
+        "summary": "Releases",
+        "operationId": "releases_api_projects__project_id__releases_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Release"
+                  },
+                  "title": "Response Releases Api Projects  Project Id  Releases Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create Release",
+        "operationId": "create_release_api_projects__project_id__releases_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Release"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/healthy-release": {
+      "post": {
+        "summary": "Select Healthy",
+        "operationId": "select_healthy_api_projects__project_id__healthy_release_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthyReleaseSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/pause": {
+      "post": {
+        "summary": "Pause",
+        "operationId": "pause_api_projects__project_id__pause_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRevision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connection-plan": {
+      "get": {
+        "summary": "Plan",
+        "operationId": "plan_api_projects__project_id__connection_plan_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/resume": {
+      "post": {
+        "summary": "Resume",
+        "operationId": "resume_api_projects__project_id__resume_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRevision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/targets": {
+      "get": {
+        "summary": "Targets",
+        "operationId": "targets_api_projects__project_id__recovery_targets_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Deployment"
+                  },
+                  "title": "Response Targets Api Projects  Project Id  Recovery Targets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/stats": {
+      "get": {
+        "summary": "Stats",
+        "operationId": "stats_api_projects__project_id__recovery_stats_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/incidents": {
+      "get": {
+        "summary": "Incidents",
+        "operationId": "incidents_api_projects__project_id__recovery_incidents_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Incident"
+                  },
+                  "title": "Response Incidents Api Projects  Project Id  Recovery Incidents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Investigate",
+        "operationId": "investigate_api_projects__project_id__recovery_incidents_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectIncidentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/incidents/{incident_id}": {
+      "get": {
+        "summary": "Incident",
+        "operationId": "incident_api_projects__project_id__recovery_incidents__incident_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/incidents/{incident_id}/events": {
+      "get": {
+        "summary": "Events",
+        "operationId": "events_api_projects__project_id__recovery_incidents__incident_id__events_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/recovery/incidents/{incident_id}/decision": {
+      "post": {
+        "summary": "Decide",
+        "operationId": "decide_api_projects__project_id__recovery_incidents__incident_id__decision_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/dashboard": {
+      "get": {
+        "summary": "Overview",
+        "operationId": "overview_api_dashboard_get",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string",
+              "default": "7d",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSnapshot"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/dashboard/incidents": {
+      "get": {
+        "summary": "Incidents",
+        "operationId": "incidents_api_dashboard_incidents_get",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "24h",
+                    "7d",
+                    "30d"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "all",
+                  "type": "string"
+                }
+              ],
+              "default": "7d",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardIncidentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/dashboard/health-refresh": {
+      "post": {
+        "summary": "Health",
+        "operationId": "health_api_dashboard_health_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardHealthRefresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    },
+    "/api/dashboard/report": {
+      "get": {
+        "summary": "Report",
+        "operationId": "report_api_dashboard_report_get",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string",
+              "default": "7d",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "type": "string",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in or operator access is required."
+          }
+        },
+        "x-revertguard-access": "operator",
+        "security": [
+          {
+            "CognitoAccessToken": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuditEvent": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "stage",
+          "title",
+          "detail"
+        ],
+        "title": "AuditEvent"
+      },
+      "CloudAccess": {
+        "properties": {
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "pending"
+            ],
+            "title": "Access"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "owner",
+          "access"
+        ],
+        "title": "CloudAccess"
+      },
+      "CloudHealth": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          },
+          "application": {
+            "type": "string",
+            "const": "revertguard",
+            "title": "Application",
+            "default": "revertguard"
+          },
+          "mode": {
+            "type": "string",
+            "const": "cloud",
+            "title": "Mode",
+            "default": "cloud"
+          },
+          "agent": {
+            "type": "string",
+            "const": "AgentCore managed harness",
+            "title": "Agent",
+            "default": "AgentCore managed harness"
+          },
+          "release_revision": {
+            "type": "string",
+            "pattern": "^(unverified|[0-9a-f]{40})$",
+            "title": "Release Revision"
+          },
+          "server_time": {
+            "type": "number",
+            "title": "Server Time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "release_revision",
+          "server_time"
+        ],
+        "title": "CloudHealth"
+      },
+      "CloudIncidentCreate": {
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "title": "Target Id",
+            "default": "checkout-dev"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "CloudIncidentCreate"
+      },
+      "CodeDeployConnection": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "codedeploy",
+            "title": "Kind",
+            "default": "codedeploy"
+          },
+          "application": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$",
+            "title": "Application"
+          },
+          "deployment_group": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$",
+            "title": "Deployment Group"
+          },
+          "deployment_mode": {
+            "type": "string",
+            "const": "coordinated",
+            "title": "Deployment Mode",
+            "default": "coordinated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "application",
+          "deployment_group"
+        ],
+        "title": "CodeDeployConnection"
+      },
+      "DashboardBudget": {
+        "properties": {
+          "used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "used",
+          "limit",
+          "remaining",
+          "scope"
+        ],
+        "title": "DashboardBudget"
+      },
+      "DashboardCoverage": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "default": 500
+          },
+          "records": {
+            "type": "integer",
+            "title": "Records"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "from_at": {
+            "type": "string",
+            "title": "From At"
+          },
+          "to_at": {
+            "type": "string",
+            "title": "To At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "records",
+          "truncated",
+          "from_at",
+          "to_at"
+        ],
+        "title": "DashboardCoverage"
+      },
+      "DashboardDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "investigations": {
+            "type": "integer",
+            "title": "Investigations",
+            "default": 0
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified",
+            "default": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "DashboardDay"
+      },
+      "DashboardHealthRefresh": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Project Id",
+            "default": "sandbox:checkout-dev"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DashboardHealthRefresh"
+      },
+      "DashboardIncident": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "recorded_status": {
+            "type": "string",
+            "title": "Recorded Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "automatic",
+              "simulated_event",
+              "unknown"
+            ],
+            "title": "Origin",
+            "default": "unknown"
+          },
+          "href": {
+            "type": "string",
+            "title": "Href"
+          },
+          "from_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Version"
+          },
+          "to_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Version"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "recovery_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Seconds"
+          },
+          "approval_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Wait Seconds"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "screening": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardScreening"
+            },
+            "type": "array",
+            "title": "Screening"
+          },
+          "uncertain": {
+            "type": "boolean",
+            "title": "Uncertain",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "project_name",
+          "description",
+          "summary",
+          "status",
+          "recorded_status",
+          "created_at",
+          "updated_at",
+          "href"
+        ],
+        "title": "DashboardIncident"
+      },
+      "DashboardIncidentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardIncident"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DashboardCoverage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "coverage"
+        ],
+        "title": "DashboardIncidentPage"
+      },
+      "DashboardMetrics": {
+        "properties": {
+          "investigations": {
+            "type": "integer",
+            "title": "Investigations"
+          },
+          "awaiting_approval": {
+            "type": "integer",
+            "title": "Awaiting Approval"
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified"
+          },
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked"
+          },
+          "needs_review": {
+            "type": "integer",
+            "title": "Needs Review"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Outcomes"
+          },
+          "recovery_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Seconds"
+          },
+          "approval_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Wait Seconds"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "usage_records": {
+            "type": "integer",
+            "title": "Usage Records"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "investigations",
+          "awaiting_approval",
+          "verified",
+          "blocked",
+          "needs_review",
+          "failed",
+          "outcomes",
+          "recovery_seconds",
+          "approval_wait_seconds",
+          "input_tokens",
+          "output_tokens",
+          "usage_records"
+        ],
+        "title": "DashboardMetrics"
+      },
+      "DashboardProject": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          },
+          "health": {
+            "type": "string",
+            "title": "Health",
+            "default": "unknown"
+          },
+          "health_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Checked At"
+          },
+          "current_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version"
+          },
+          "healthy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Healthy Version"
+          },
+          "automatic_detection": {
+            "type": "boolean",
+            "title": "Automatic Detection",
+            "default": false
+          },
+          "readiness": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Readiness"
+          },
+          "href": {
+            "type": "string",
+            "title": "Href"
+          },
+          "workspace_href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Href"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "target_id",
+          "kind",
+          "status",
+          "environment",
+          "href"
+        ],
+        "title": "DashboardProject"
+      },
+      "DashboardScreening": {
+        "properties": {
+          "checkpoint": {
+            "type": "string",
+            "title": "Checkpoint"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "blocked",
+              "unavailable",
+              "simulation"
+            ],
+            "title": "Outcome"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checkpoint",
+          "outcome"
+        ],
+        "title": "DashboardScreening"
+      },
+      "DashboardSnapshot": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ],
+            "title": "Mode"
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "title": "Range"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DashboardCoverage"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/DashboardMetrics"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/DashboardBudget"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardProject"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardIncident"
+            },
+            "type": "array",
+            "title": "Incidents"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardIncident"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardDay"
+            },
+            "type": "array",
+            "title": "Trend"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "range",
+          "as_of",
+          "coverage",
+          "metrics",
+          "budget",
+          "projects",
+          "incidents",
+          "actions",
+          "trend"
+        ],
+        "title": "DashboardSnapshot"
+      },
+      "DecisionCreate": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision"
+          },
+          "action_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Action Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision",
+          "action_hash"
+        ],
+        "title": "DecisionCreate"
+      },
+      "Deployment": {
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "title": "Target Id",
+            "default": "checkout-dev"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": "Checkout API"
+          },
+          "function_name": {
+            "type": "string",
+            "title": "Function Name",
+            "default": "revertguard-checkout"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias",
+            "default": "dev"
+          },
+          "region": {
+            "type": "string",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment",
+            "default": "development"
+          },
+          "current_version": {
+            "type": "string",
+            "title": "Current Version",
+            "default": "13"
+          },
+          "healthy_version": {
+            "type": "string",
+            "title": "Healthy Version",
+            "default": "12"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "failing",
+              "dependency_failure",
+              "unknown"
+            ],
+            "title": "Health",
+            "default": "failing"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario",
+            "default": "regression"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "title": "Deployment"
+      },
+      "ECSConnection": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "ecs",
+            "title": "Kind",
+            "default": "ecs"
+          },
+          "cluster": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$",
+            "title": "Cluster"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$",
+            "title": "Service"
+          },
+          "deployment_mode": {
+            "type": "string",
+            "const": "coordinated",
+            "title": "Deployment Mode",
+            "default": "coordinated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cluster",
+          "service"
+        ],
+        "title": "ECSConnection"
+      },
+      "EventSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cloudwatch",
+              "codepipeline"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:/#-]+$",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "EventSource"
+      },
+      "Evidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "quarantined": {
+            "type": "boolean",
+            "title": "Quarantined",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "source",
+          "content"
+        ],
+        "title": "Evidence"
+      },
+      "ExecutionResult": {
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "from_version": {
+            "type": "string",
+            "title": "From Version"
+          },
+          "to_version": {
+            "type": "string",
+            "title": "To Version"
+          },
+          "checks_passed": {
+            "type": "integer",
+            "title": "Checks Passed"
+          },
+          "health_checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Health Checks"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "verified",
+          "from_version",
+          "to_version",
+          "checks_passed",
+          "health_checks",
+          "message"
+        ],
+        "title": "ExecutionResult"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthCheck": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{1,39}$",
+            "title": "Name"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "lambda",
+              "https"
+            ],
+            "title": "Transport",
+            "default": "lambda"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "expected": {
+            "additionalProperties": true,
+            "type": "object",
+            "minProperties": 1,
+            "title": "Expected"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "expected"
+        ],
+        "title": "HealthCheck"
+      },
+      "HealthyReleaseSelection": {
+        "properties": {
+          "release_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Release Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "release_id",
+          "expected_revision"
+        ],
+        "title": "HealthyReleaseSelection"
+      },
+      "Incident": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "investigating",
+              "awaiting_approval",
+              "executing",
+              "verified",
+              "no_action",
+              "needs_review",
+              "rejected",
+              "expired",
+              "blocked",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": "Your investigation is queued."
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Proposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Reason"
+          },
+          "approval_gate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "paused",
+                  "provider_unavailable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Gate"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "owner",
+          "description",
+          "scenario",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Incident"
+      },
+      "LambdaConnection": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "lambda",
+            "title": "Kind",
+            "default": "lambda"
+          },
+          "function_name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Function Name"
+          },
+          "alias": {
+            "type": "string",
+            "pattern": "^(?:dev|staging)(?:-[a-z0-9-]{1,30})?$",
+            "title": "Alias"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "function_name",
+          "alias"
+        ],
+        "title": "LambdaConnection"
+      },
+      "Project": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{2,47}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 3,
+            "title": "Name"
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^\\d{12}$",
+            "title": "Account Id"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z]{2}(?:-gov)?-[a-z]+-\\d$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "staging"
+            ],
+            "title": "Environment",
+            "default": "development"
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LambdaConnection"
+              },
+              {
+                "$ref": "#/components/schemas/ECSConnection"
+              },
+              {
+                "$ref": "#/components/schemas/CodeDeployConnection"
+              },
+              {
+                "$ref": "#/components/schemas/StaticConnection"
+              }
+            ],
+            "title": "Connection",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "cloudfront": "#/components/schemas/StaticConnection",
+                "codedeploy": "#/components/schemas/CodeDeployConnection",
+                "ecs": "#/components/schemas/ECSConnection",
+                "lambda": "#/components/schemas/LambdaConnection"
+              }
+            }
+          },
+          "log_group": {
+            "type": "string",
+            "pattern": "^[/A-Za-z0-9_.#-]{1,512}$",
+            "title": "Log Group"
+          },
+          "health_checks": {
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Health Checks"
+          },
+          "event_sources": {
+            "items": {
+              "$ref": "#/components/schemas/EventSource"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Event Sources"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ],
+            "title": "Mode"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "simulation",
+              "pending_review",
+              "active",
+              "paused"
+            ],
+            "title": "Status"
+          },
+          "healthy_release_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Healthy Release Id"
+          },
+          "readiness": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Readiness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "account_id",
+          "connection",
+          "log_group",
+          "health_checks",
+          "owner",
+          "revision",
+          "created_at",
+          "updated_at",
+          "mode",
+          "status"
+        ],
+        "title": "Project"
+      },
+      "ProjectCreate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{2,47}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 3,
+            "title": "Name"
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^\\d{12}$",
+            "title": "Account Id"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z]{2}(?:-gov)?-[a-z]+-\\d$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "staging"
+            ],
+            "title": "Environment",
+            "default": "development"
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LambdaConnection"
+              },
+              {
+                "$ref": "#/components/schemas/ECSConnection"
+              },
+              {
+                "$ref": "#/components/schemas/CodeDeployConnection"
+              },
+              {
+                "$ref": "#/components/schemas/StaticConnection"
+              }
+            ],
+            "title": "Connection",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "cloudfront": "#/components/schemas/StaticConnection",
+                "codedeploy": "#/components/schemas/CodeDeployConnection",
+                "ecs": "#/components/schemas/ECSConnection",
+                "lambda": "#/components/schemas/LambdaConnection"
+              }
+            }
+          },
+          "log_group": {
+            "type": "string",
+            "pattern": "^[/A-Za-z0-9_.#-]{1,512}$",
+            "title": "Log Group"
+          },
+          "health_checks": {
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Health Checks"
+          },
+          "event_sources": {
+            "items": {
+              "$ref": "#/components/schemas/EventSource"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Event Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "account_id",
+          "connection",
+          "log_group",
+          "health_checks"
+        ],
+        "title": "ProjectCreate"
+      },
+      "ProjectIncidentCreate": {
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_id",
+          "description"
+        ],
+        "title": "ProjectIncidentCreate"
+      },
+      "ProjectRevision": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ProjectRevision"
+      },
+      "Proposal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "function_name": {
+            "type": "string",
+            "title": "Function Name"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias"
+          },
+          "region": {
+            "type": "string",
+            "title": "Region"
+          },
+          "expected_version": {
+            "type": "string",
+            "title": "Expected Version"
+          },
+          "target_version": {
+            "type": "string",
+            "title": "Target Version"
+          },
+          "expected_revision": {
+            "type": "string",
+            "title": "Expected Revision"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "runbook_version": {
+            "type": "string",
+            "title": "Runbook Version"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          },
+          "expires_at": {
+            "type": "number",
+            "title": "Expires At"
+          },
+          "action_hash": {
+            "type": "string",
+            "title": "Action Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "target_id",
+          "function_name",
+          "alias",
+          "region",
+          "expected_version",
+          "target_version",
+          "expected_revision",
+          "owner",
+          "runbook_version",
+          "evidence_ids",
+          "expires_at",
+          "action_hash"
+        ],
+        "title": "Proposal"
+      },
+      "RegistrationAvailability": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "open",
+              "full"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "RegistrationAvailability"
+      },
+      "Release": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "artifact": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Artifact"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_key": {
+            "type": "string",
+            "title": "Project Key"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "unverified",
+              "healthy",
+              "unhealthy",
+              "simulation"
+            ],
+            "title": "Verification",
+            "default": "unverified"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Checks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "version",
+          "id",
+          "project_id",
+          "project_key",
+          "owner",
+          "created_at"
+        ],
+        "title": "Release"
+      },
+      "ReleaseCreate": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "artifact": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Artifact"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "version"
+        ],
+        "title": "ReleaseCreate"
+      },
+      "Scenario": {
+        "type": "string",
+        "enum": [
+          "regression",
+          "injection",
+          "healthy",
+          "dependency"
+        ],
+        "title": "Scenario"
+      },
+      "StaticConnection": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "cloudfront",
+            "title": "Kind",
+            "default": "cloudfront"
+          },
+          "distribution_id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{8,30}$",
+            "title": "Distribution Id"
+          },
+          "origin_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Origin Id"
+          },
+          "bucket": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
+            "title": "Bucket"
+          },
+          "release_prefix": {
+            "type": "string",
+            "pattern": "^releases/[A-Za-z0-9/_-]{0,100}$",
+            "title": "Release Prefix"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "distribution_id",
+          "origin_id",
+          "bucket",
+          "release_prefix"
+        ],
+        "title": "StaticConnection"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "CognitoAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Cognito access token verified by API Gateway for this browser client."
+      }
+    }
+  }
+}

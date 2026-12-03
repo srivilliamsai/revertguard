@@ -1,6 +1,7 @@
+import os
 import re
 import time
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
@@ -12,6 +13,24 @@ from ..models import DecisionCreate, Deployment, DomainError, Incident, StrictMo
 class CloudIncidentCreate(StrictModel):
     target_id: str = "checkout-dev"
     description: str = Field(min_length=5, max_length=2000)
+
+
+class CloudHealth(StrictModel):
+    status: Literal["ok"] = "ok"
+    application: Literal["revertguard"] = "revertguard"
+    mode: Literal["cloud"] = "cloud"
+    agent: Literal["AgentCore managed harness"] = "AgentCore managed harness"
+    release_revision: str = Field(pattern=r"^(unverified|[0-9a-f]{40})$")
+    server_time: float
+
+
+class RegistrationAvailability(StrictModel):
+    status: Literal["closed", "open", "full"]
+
+
+class CloudAccess(StrictModel):
+    owner: str
+    access: Literal["operator", "pending"]
 
 
 def verified_identity(request, settings, now):
@@ -78,23 +97,23 @@ def create_cloud_app(
     Owner = Annotated[str, Depends(operator)]
 
     @app.get("/api/health")
-    def health():
-        return {
-            "status": "ok",
-            "application": "revertguard",
-            "mode": "cloud",
-            "agent": "AgentCore managed harness",
-            "server_time": time.time(),
-        }
+    def health() -> CloudHealth:
+        revision = os.environ.get("REVERTGUARD_RELEASE_REVISION", "")
+        return CloudHealth(
+            release_revision=revision if re.fullmatch(r"[0-9a-f]{40}", revision) else "unverified",
+            server_time=time.time(),
+        )
 
     @app.get("/api/registration-status")
-    def availability():
-        return {"status": registration_status() if registration_status else "closed"}
+    def availability() -> RegistrationAvailability:
+        return RegistrationAvailability(
+            status=registration_status() if registration_status else "closed"
+        )
 
     @app.get("/api/access-status")
-    def access_status(request: Request):
+    def access_status(request: Request) -> CloudAccess:
         owner, approved = verified_identity(request, settings, time.time())
-        return {"owner": owner, "access": "operator" if approved else "pending"}
+        return CloudAccess(owner=owner, access="operator" if approved else "pending")
 
     @app.get("/api/session")
     def session(owner: Owner):
@@ -109,8 +128,12 @@ def create_cloud_app(
         return service.stats(owner)
 
     @app.post("/api/incidents", status_code=202)
-    def create(body: CloudIncidentCreate, owner: Owner) -> Incident:
-        return service.create_incident(body, owner)
+    def create(
+        body: CloudIncidentCreate,
+        owner: Owner,
+        idempotency_key: Annotated[str | None, Header()] = None,
+    ) -> Incident:
+        return service.create_incident(body, owner, idempotency_key=idempotency_key)
 
     @app.get("/api/incidents")
     def incidents(owner: Owner) -> list[Incident]:

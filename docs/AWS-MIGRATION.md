@@ -55,31 +55,17 @@ outside version control.
 
 ## Review and deploy the application
 
-Build and synthesize the exact account-bound infrastructure. Review its concrete
-template, resource changes, scoped permissions and parameter values before execution.
-The generic commands below contain placeholders; replace them with verified foundation
-outputs, the chosen budget email and investigation limit. New accounts require their
-own setup review. Preserve reviewed parameter values when updating an existing stack.
+Use the [verified release procedure](RELEASE.md) for updates to the existing
+`RevertGuardDev` stack. It prepares an account-bound assembly from a GitHub-attested
+release, checks the configured deployment role and reviews an exact change set
+before execution. Preserve the existing foundation IDs, signup mode, budget email,
+investigation limit, and scope of approved connectors.
 
-```sh
-npm run cloud:diff -- --profile revertguard-deploy
-npm run cloud:deploy -- --profile revertguard-deploy \
-  --parameters RevertGuardDev:ApprovedHttpApiId=REVIEWED_API_ID \
-  --parameters RevertGuardDev:ApprovedOriginAccessControlId=REVIEWED_OAC_ID \
-  --parameters RevertGuardDev:BudgetEmail=operator@example.invalid \
-  --parameters RevertGuardDev:RunLimit=REVIEWED_INVESTIGATION_LIMIT
-```
-
-The template diff reads deployed templates without publishing assets or creating a
-change set. It does not accept deployment parameter overrides; review exact parameter
-values separately. The deployment wrapper verifies the configured role and account,
-then invokes CDK. Outputs go to ignored `infra/outputs.json`.
-
-After stack completion, the wrapper configures and verifies the AgentCore-owned log
-group with the project's KMS key and 14-day retention. Wait for the native harness
-and Gateway targets to report ready. A ready resource is separate from successful
-paid-model verification. Guardrail versions are numbered immutable versions; missing
-request-screening settings fail closed.
+A new environment needs its own reviewed setup and parameter values. After
+deployment verify the native harness, Gateway targets and approved encrypted logs.
+Record ready resources separately from any authorized paid-model invocation.
+Use numbered Guardrail versions and confirm request-screening settings before
+admitting investigations. [Operations, TLS and cost review](OPERATIONS.md)
 
 ## Configure an operator and demonstrate recovery
 
@@ -157,3 +143,7 @@ detached. Compare restored approvals and receipts with provider revisions and au
 history. Reconcile stale and uncertain work before enabling any restored stream mapping
 or queue consumer. Reapply stream, deletion protection and backup settings during a
 reviewed cutover. [DynamoDB restore behavior](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/pointintimerecovery_restores.html)
+
+Use the [backup and disaster recovery guide](RECOVERY.md) for independent protection
+of `State` and `SignupLedger` and timed recovery verification. See the [operations
+guide](OPERATIONS.md) for alert handoff, API logs and the recovery pause.

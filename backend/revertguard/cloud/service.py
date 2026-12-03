@@ -1,4 +1,5 @@
 import hashlib
+import json
 import secrets
 import time
 import uuid
@@ -16,8 +17,10 @@ from ..models import (
     Proposal,
 )
 from .contracts import proposal_hash, validate_proposal
+from .store import observe_dynamo_reads
 
 EXECUTION_LEASE_SECONDS = 150
+PROVIDER_IO_ERRORS = (BotoCoreError, ClientError, TimeoutError)
 
 
 class CloudRecoveryService:
@@ -99,8 +102,10 @@ class CloudRecoveryService:
         )
         item["updated_at"] = self.now()
 
-    def save(self, item):
-        self.store.replace(f"INC#{item['id']}", item, item["version"])
+    def save(self, item, *, require_enabled=False):
+        self.store.replace(
+            f"INC#{item['id']}", item, item["version"], require_enabled=require_enabled
+        )
         item["version"] += 1
 
     def save_and_unlock(self, item):
@@ -133,6 +138,20 @@ class CloudRecoveryService:
             and record.get("action_hash") == proposal.action_hash
         )
 
+    def approval_consumption(self, decision, item, proposal):
+        claim = self.store.get(f"CLAIM#{proposal.id}")
+        if claim is None:
+            # Incidents from earlier releases consumed the approval in the decision row.
+            return decision.get("consumed")
+        if (
+            claim.get("incident_id") != item["id"]
+            or claim.get("owner") != item["owner"]
+            or claim.get("action_hash") != proposal.action_hash
+            or claim.get("decision_version") != decision.get("version")
+        ):
+            return None
+        return True
+
     def close_undispatched_execution(self, item):
         """Fence an expired queue entry or worker before releasing its target lock."""
         phase = item.get("execution_phase")
@@ -157,8 +176,7 @@ class CloudRecoveryService:
             decision, item, proposal
         ):
             return item
-        consumed = decision.get("consumed")
-        # Older records used the decision's consumption flag before persisting the receipt.
+        consumed = self.approval_consumption(decision, item, proposal)
         if consumed is True:
             if phase == "queued" or not lease_elapsed:
                 return item
@@ -188,7 +206,12 @@ class CloudRecoveryService:
         return item
 
     def deployment(self):
-        return self.target.snapshot()
+        try:
+            return self.target.snapshot()
+        except PROVIDER_IO_ERRORS as error:
+            raise DomainError(
+                503, "deployment_unavailable", "The current AWS deployment could not be verified."
+            ) from error
 
     def record_verified_snapshot(self, item, proposal, revision):
         item["deployment_snapshot"] = (item.get("deployment_snapshot") or {}) | {
@@ -199,13 +222,36 @@ class CloudRecoveryService:
         }
         item["deployment_observed_at"] = self.now()
 
-    def create_incident(self, request, owner, *, receipt=None):
+    def replay_investigation(self, receipt, owner):
+        existing = self.store.get(receipt[0])
+        if not existing:
+            return None
+        fingerprint = receipt[1].get("payload_hash")
+        if fingerprint is not None and not secrets.compare_digest(
+            fingerprint, existing.get("payload_hash", "")
+        ):
+            raise DomainError(
+                409,
+                "idempotency_conflict",
+                "This investigation key was already used with different request details.",
+            )
+        return self.incident(self.load(existing["incident_id"], owner))
+
+    def create_incident(self, request, owner, *, receipt=None, idempotency_key=None):
         if request.target_id != self.target_id:
             raise DomainError(403, "target_denied", "Only checkout-dev is an approved target.")
+        origin = "automatic" if receipt else "manual"
+        if idempotency_key is not None:
+            self.validate_request_key(idempotency_key)
+            identity = hashlib.sha256(f"{owner}\0{idempotency_key}".encode()).hexdigest()
+            receipt = (
+                f"REQUEST#investigate#{identity}",
+                {"payload_hash": hashlib.sha256(request.model_dump_json().encode()).hexdigest()},
+            )
         if receipt:
-            existing = self.store.get(receipt[0])
+            existing = self.replay_investigation(receipt, owner)
             if existing:
-                return self.incident(self.load(existing["incident_id"], owner))
+                return existing
         item = Incident(
             id=uuid.uuid4().hex,
             owner=owner,
@@ -215,7 +261,7 @@ class CloudRecoveryService:
             created_at=self.now(),
             updated_at=self.now(),
         ).model_dump(mode="json")
-        item["origin"] = "automatic" if receipt else "manual"
+        item["origin"] = origin
         item["model_attempted"] = False
         if self.connected:
             item["project_revision"] = self.settings.project_revision
@@ -225,13 +271,19 @@ class CloudRecoveryService:
         if receipt:
             receipt = (receipt[0], receipt[1] | {"incident_id": item["id"]})
             if not self.store.enqueue_incident(item, self.settings.run_limit, receipt):
-                return self.incident(self.load(self.store.get(receipt[0])["incident_id"], owner))
+                replay = self.replay_investigation(receipt, owner)
+                if replay:
+                    return replay
+                raise DomainError(503, "workflow_busy", "Try the same investigation request again.")
         else:
             self.store.enqueue_incident(item, self.settings.run_limit)
         return self.incident(item)
 
     def get_incident(self, incident_id, owner):
-        item = self.load(incident_id, owner)
+        return self.current_incident(self.load(incident_id, owner), owner)
+
+    def current_incident(self, item, owner):
+        incident_id = item["id"]
         if item["status"] == "awaiting_approval" and not self.context_current(item):
             item.update(
                 status="blocked", block_reason="Project configuration changed. Investigate again."
@@ -241,14 +293,40 @@ class CloudRecoveryService:
                 self.save(item)
             except DomainError:
                 item = self.load(incident_id, owner)
+                if item["status"] == "awaiting_approval" and not self.context_current(item):
+                    return self.incident(item).model_copy(
+                        update={"approval_gate": "provider_unavailable"}
+                    )
         if item["status"] == "awaiting_approval":
             proposal = Proposal.model_validate(item["proposal"])
             if proposal.expires_at <= self.clock():
                 item.update(
                     status="expired", block_reason="Approval window expired. Investigate again."
                 )
-            elif self.target.alias()["RevisionId"] != proposal.expected_revision:
-                item.update(status="blocked", block_reason="Deployment changed. Investigate again.")
+            else:
+                try:
+                    if self.store.recovery_paused():
+                        return self.incident(item).model_copy(update={"approval_gate": "paused"})
+                    revision = self.target.alias().get("RevisionId")
+                except PROVIDER_IO_ERRORS:
+                    return self.incident(item).model_copy(
+                        update={"approval_gate": "provider_unavailable"}
+                    )
+                except DomainError as error:
+                    if error.code in {"target_unavailable", "deployment_missing"}:
+                        return self.incident(item).model_copy(
+                            update={"approval_gate": "provider_unavailable"}
+                        )
+                    item.update(status="blocked", block_reason=error.detail)
+                else:
+                    if not isinstance(revision, str) or not revision:
+                        return self.incident(item).model_copy(
+                            update={"approval_gate": "provider_unavailable"}
+                        )
+                    if revision != proposal.expected_revision:
+                        item.update(
+                            status="blocked", block_reason="Deployment changed. Investigate again."
+                        )
             if item["status"] != "awaiting_approval":
                 self.event(item, "policy", "Proposal invalidated", item["block_reason"])
                 try:
@@ -299,7 +377,7 @@ class CloudRecoveryService:
                 or decision["incident_id"] != item["id"]
                 or decision["owner"] != owner
                 or decision["decision"] != "approve"
-                or decision["consumed"] is not True
+                or self.approval_consumption(decision, item, proposal) is not True
                 or not secrets.compare_digest(decision["action_hash"], proposal.action_hash)
             ):
                 return item
@@ -322,7 +400,7 @@ class CloudRecoveryService:
                 )
             ):
                 return item
-        except BotoCoreError, ClientError, DomainError, ValueError, TypeError, KeyError:
+        except (*PROVIDER_IO_ERRORS, DomainError, ValueError, TypeError, KeyError):
             return item
         item.setdefault("initial_execution", item["execution"])
         item.update(
@@ -351,10 +429,10 @@ class CloudRecoveryService:
         return item
 
     def list_incidents(self, owner):
-        return [self.get_incident(i["id"], owner) for i in self.store.for_owner(owner)[:100]]
+        return [self.current_incident(i, owner) for i in self.store.for_owner(owner)[:100]]
 
     def stats(self, owner):
-        items = [self.get_incident(i["id"], owner) for i in self.store.for_owner(owner)]
+        items = [self.current_incident(i, owner) for i in self.store.for_owner(owner)]
         return {
             "investigations": len(items),
             "pending_approvals": sum(i.status == "awaiting_approval" for i in items),
@@ -363,16 +441,51 @@ class CloudRecoveryService:
         }
 
     def investigate(self, incident_id):
+        started = time.monotonic()
+        with observe_dynamo_reads() as reads:
+            item = self._investigate(incident_id)
+        if item is None:
+            return
+        usage = item.get("usage", {})
+        print(
+            json.dumps(
+                {
+                    "event": "investigation_usage",
+                    "status": item["status"],
+                    "model_attempted": item.get("model_attempted") is True,
+                    "elapsed_ms": round((time.monotonic() - started) * 1000),
+                    "dynamodb_read_requests": len(reads),
+                    "dynamodb_consumed_read_units": (
+                        sum(reads) if all(value is not None for value in reads) else None
+                    ),
+                    **{
+                        key: usage[key]
+                        for key in ("inputTokens", "outputTokens")
+                        if isinstance(usage, dict) and type(usage.get(key)) is int
+                    },
+                }
+            )
+        )
+
+    def _investigate(self, incident_id):
         item = self.load(incident_id)
         if not self.context_current(item) or item["status"] != "queued":
             return  # Never repeat a possibly billed invocation after a worker crash.
         item.update(status="investigating", lease_until=int(self.clock() + 150))
         try:
+            self.save(item, require_enabled=True)
+        except DomainError as error:
+            if error.code != "recovery_paused":
+                if error.status == 503:
+                    raise
+                return
+            item.update(status="blocked", summary=error.detail, block_reason=error.detail)
+            self.event(item, "policy", "Investigation paused", error.detail)
             self.save(item)
-        except DomainError:
-            return
+            return item
         try:
             item["screening"] = []
+            self.store.require_recovery_enabled()
             self.screen(item, self.request_guardrails, item["description"], "request")
             snapshot = self.target.snapshot()
             item["deployment_snapshot"] = snapshot.model_dump()
@@ -384,7 +497,7 @@ class CloudRecoveryService:
                 )
                 self.event(item, "deployment", "Deployment needs review", item["summary"])
                 self.save(item)
-                return
+                return item
             evidence = self.target.evidence(snapshot)
             for entry in evidence:
                 self.screen(item, self.guardrails, entry.content, f"evidence:{entry.id}")
@@ -394,6 +507,7 @@ class CloudRecoveryService:
                 "Read AWS deployment and evidence",
                 "Read the development alias, bounded CloudWatch logs and pinned runbook.",
             )
+            self.store.require_recovery_enabled()
             item["model_attempted"] = True
             recommendation = self.investigator.recommend(item["description"], snapshot, evidence)
             # The browser receives only the screened final response, never a raw agent stream.
@@ -453,7 +567,9 @@ class CloudRecoveryService:
                 )
         except DomainError as error:
             item.update(
-                status="blocked" if error.code == "content_blocked" else "failed",
+                status="blocked"
+                if error.code in {"content_blocked", "recovery_paused"}
+                else "failed",
                 summary=error.detail,
                 block_reason=error.detail,
             )
@@ -472,6 +588,7 @@ class CloudRecoveryService:
                 if key in {"inputTokens", "outputTokens"} and type(value) is int and value >= 0
             }
         self.save(item)
+        return item
 
     @staticmethod
     def screen(item, guardrail, text, checkpoint, *, source="INPUT"):
@@ -487,9 +604,13 @@ class CloudRecoveryService:
             assessment["outcome"] = "blocked" if error.code == "content_blocked" else "unavailable"
             raise
 
-    def decide(self, incident_id, owner, decision: DecisionCreate, key):
+    @staticmethod
+    def validate_request_key(key):
         if not 16 <= len(key) <= 128 or not key.isascii() or not key.isprintable():
             raise DomainError(400, "idempotency_key", "Provide a 16–128 character idempotency key.")
+
+    def decide(self, incident_id, owner, decision: DecisionCreate, key):
+        self.validate_request_key(key)
         item = self.load(incident_id, owner)
         if not self.context_current(item):
             raise DomainError(
@@ -514,8 +635,10 @@ class CloudRecoveryService:
             raise DomainError(
                 409, "action_changed", "The decision does not match the proposed action."
             )
-        validate_proposal(proposal, self.settings, owner, self.clock(), self.target.snapshot())
         approve = decision.decision == "approve"
+        if approve:
+            self.store.require_recovery_enabled()
+        validate_proposal(proposal, self.settings, owner, self.clock(), self.deployment())
         item["status"] = "executing" if approve else "rejected"
         if approve:
             lock = self.store.get(f"LOCK#{self.target_id}")
@@ -566,7 +689,7 @@ class CloudRecoveryService:
                     ),
                 ]
             )
-        self.store.transact(operations)
+        self.store.transact(operations, require_enabled=approve)
         return self.get_incident(incident_id, owner)
 
     def execute(self, incident_id):
@@ -582,12 +705,20 @@ class CloudRecoveryService:
             return
         proposal = Proposal.model_validate(item["proposal"])
         record = self.store.get(f"DECISION#{proposal.id}")
-        if not self.matches_approval(record, item, proposal) or record.get("consumed") is not False:
+        if (
+            not self.matches_approval(record, item, proposal)
+            or self.approval_consumption(record, item, proposal) is not False
+        ):
             return
         if proposal.expires_at <= self.clock():
             self.close_undispatched_execution(item)
             return
-        record["consumed"] = True
+        claim = {
+            "incident_id": incident_id,
+            "owner": item["owner"],
+            "action_hash": proposal.action_hash,
+            "decision_version": record["version"],
+        }
         item["execution_phase"] = "claimed"
         item["lease_until"] = int(self.clock() + EXECUTION_LEASE_SECONDS)
         self.event(
@@ -599,7 +730,18 @@ class CloudRecoveryService:
         try:
             self.store.transact(
                 [
-                    self.store.put_op(f"DECISION#{proposal.id}", record, record["version"]),
+                    self.store.put_op(f"CLAIM#{proposal.id}", claim),
+                    {
+                        "ConditionCheck": {
+                            "TableName": self.store.table_name,
+                            "Key": self.store.encode({"pk": f"DECISION#{proposal.id}"}),
+                            "ConditionExpression": "#v = :v",
+                            "ExpressionAttributeNames": {"#v": "version"},
+                            "ExpressionAttributeValues": self.store.encode(
+                                {":v": record["version"]}
+                            ),
+                        }
+                    },
                     self.store.put_op(f"INC#{incident_id}", item, item["version"]),
                     {
                         "Update": {
@@ -616,15 +758,18 @@ class CloudRecoveryService:
                     },
                 ]
             )
-        except DomainError:
+        except DomainError as error:
+            if error.status == 503:
+                raise
             return
         item["version"] += 1
         release_lock = False
         dispatched = False
         acknowledged = False
         try:
+            self.store.require_recovery_enabled()
             validate_proposal(
-                proposal, self.settings, item["owner"], self.clock(), self.target.snapshot()
+                proposal, self.settings, item["owner"], self.clock(), self.deployment()
             )
             if not all(c["passed"] for c in self.control_checks()):
                 raise DomainError(
@@ -649,13 +794,14 @@ class CloudRecoveryService:
                     message="Dispatch outcome is uncertain. Read-only reconciliation is required.",
                 ).model_dump()
                 # The receipt and version check precede the first provider mutation.
-                self.save(item)
+                self.save(item, require_enabled=True)
                 if proposal.expires_at <= self.clock():
                     raise DomainError(410, "approval_expired", "Approval expired before dispatch.")
                 if item["lease_until"] <= self.clock():
                     raise DomainError(
                         409, "execution_interrupted", "Execution lease ended before dispatch."
                     )
+                self.store.require_recovery_enabled()
                 dispatched = True
 
             result = self.target.rollback(proposal, before_dispatch=before_dispatch)

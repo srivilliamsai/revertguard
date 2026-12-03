@@ -106,6 +106,9 @@ class Incident(StrictModel):
     proposal: Proposal | None = None
     execution: ExecutionResult | None = None
     block_reason: str | None = None
+    approval_gate: Literal["paused", "provider_unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     events: list[AuditEvent] = Field(default_factory=list)
 
 

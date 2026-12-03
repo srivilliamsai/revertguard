@@ -1,0 +1,280 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Owner-managed recovery points for the two RevertGuardDev DynamoDB tables. Creates independent, retained protection with the backup schedule off by default.",
+  "Metadata": {
+    "AWSToolsMetrics": { "AWSAgentToolkit": "aws-cloudformation@3" }
+  },
+  "Parameters": {
+    "VaultRetentionAcknowledgement": {
+      "Type": "String",
+      "AllowedValues": ["create-and-retain"],
+      "Description": "Owner acknowledgement of compliance-mode retention and possible storage, transfer, and restore charges."
+    },
+    "Schedule": {
+      "Type": "String",
+      "Default": "off",
+      "AllowedValues": ["off", "daily"],
+      "Description": "Select daily only after verifying DynamoDB advanced backup settings, scope and cost."
+    },
+    "StateTableName": {
+      "Type": "String",
+      "AllowedPattern": "^RevertGuardDev-State[A-F0-9]{8}-[A-Za-z0-9]+$",
+      "Description": "Physical name of the State table from RevertGuardDev stack resources."
+    },
+    "SignupLedgerTableName": {
+      "Type": "String",
+      "AllowedPattern": "^RevertGuardDev-SignupLedger[A-F0-9]{8}-[A-Za-z0-9]+$",
+      "Description": "Physical name of the SignupLedger table from RevertGuardDev stack resources."
+    },
+    "StateKeyId": {
+      "Type": "String",
+      "AllowedPattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$",
+      "Description": "Key ID from the State table SSEDescription. Keep the key in the source account and Region."
+    },
+    "IndependentCopyVaultArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:aws:backup:[a-z0-9-]+:[0-9]{12}:backup-vault:[A-Za-z0-9_-]{2,50}$",
+      "Description": "Optional ARN of an owner-approved destination vault. Leave blank until independent storage, permissions and cost are reviewed."
+    }
+  },
+  "Conditions": {
+    "ScheduleEnabled": { "Fn::Equals": [{ "Ref": "Schedule" }, "daily"] },
+    "CopyConfigured": {
+      "Fn::And": [
+        { "Condition": "ScheduleEnabled" },
+        { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "IndependentCopyVaultArn" }, ""] }] }
+      ]
+    }
+  },
+  "Resources": {
+    "CompatibilityVault": {
+      "Type": "AWS::Backup::BackupVault",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "AWS Backup requires a standard vault name alongside the primary logically air-gapped target.",
+          "must": "Treat any recovery point stored here as a backup coverage failure and investigate."
+        }
+      },
+      "Properties": {
+        "BackupVaultName": { "Fn::Sub": "${AWS::StackName}-compatibility" },
+        "BackupVaultTags": { "project": "revertguard" }
+      }
+    },
+    "ProtectedVault": {
+      "Type": "AWS::Backup::LogicallyAirGappedBackupVault",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "The vault stores protected copies isolated from application resources and the State encryption key.",
+          "must": "Keep AWS-owned encryption and compliance-mode retention. Review any replacement as a new vault."
+        }
+      },
+      "Properties": {
+        "BackupVaultName": { "Fn::Sub": "${AWS::StackName}-protected" },
+        "BackupVaultTags": {
+          "project": "revertguard",
+          "retention-acknowledgement": { "Ref": "VaultRetentionAcknowledgement" }
+        },
+        "MinRetentionDays": 14,
+        "MaxRetentionDays": 35
+      }
+    },
+    "BackupSourceRole": {
+      "Type": "AWS::IAM::Role",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "The AWS Backup service needs an identity separate from the application and the restore operator.",
+          "must": "Keep this a backup-only role scoped to exactly the two development tables."
+        }
+      },
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "TrustBackupService",
+              "Effect": "Allow",
+              "Principal": { "Service": "backup.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "BackUpDevelopmentTables",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "BackUpSelectedTables",
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:DescribeTable",
+                    "dynamodb:ListTagsOfResource",
+                    "dynamodb:StartAwsBackupJob"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${StateTableName}"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${SignupLedgerTableName}"
+                    }
+                  ]
+                },
+                {
+                  "Sid": "DescribeBackupVaults",
+                  "Effect": "Allow",
+                  "Action": "backup:DescribeBackupVault",
+                  "Resource": [
+                    { "Fn::GetAtt": ["CompatibilityVault", "BackupVaultArn"] },
+                    { "Ref": "ProtectedVault" }
+                  ]
+                },
+                {
+                  "Sid": "DescribeStateKey",
+                  "Effect": "Allow",
+                  "Action": "kms:DescribeKey",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${StateKeyId}"
+                  }
+                },
+                {
+                  "Sid": "UseStateKeyViaDynamoDB",
+                  "Effect": "Allow",
+                  "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${StateKeyId}"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "kms:ViaService": { "Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}" }
+                    }
+                  }
+                },
+                {
+                  "Sid": "AllowStateKeyGrantForAwsResource",
+                  "Effect": "Allow",
+                  "Action": "kms:CreateGrant",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${StateKeyId}"
+                  },
+                  "Condition": { "Bool": { "kms:GrantIsForAWSResource": "true" } }
+                },
+                {
+                  "Fn::If": [
+                    "CopyConfigured",
+                    {
+                      "Sid": "CopyRevertGuardRecoveryPoints",
+                      "Effect": "Allow",
+                      "Action": "backup:CopyFromBackupVault",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:backup:${AWS::Region}:${AWS::AccountId}:recovery-point:*"
+                      },
+                      "Condition": {
+                        "StringEquals": { "aws:ResourceTag/revertguard-backup": "yes" },
+                        "ForAllValues:ArnEquals": {
+                          "backup:CopyTargets": { "Ref": "IndependentCopyVaultArn" }
+                        },
+                        "Null": { "backup:CopyTargets": "false" }
+                      }
+                    },
+                    { "Ref": "AWS::NoValue" }
+                  ]
+                },
+                {
+                  "Fn::If": [
+                    "CopyConfigured",
+                    {
+                      "Sid": "WriteApprovedCopyDestination",
+                      "Effect": "Allow",
+                      "Action": ["backup:CopyIntoBackupVault", "backup:DescribeBackupVault"],
+                      "Resource": { "Ref": "IndependentCopyVaultArn" }
+                    },
+                    { "Ref": "AWS::NoValue" }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "BackupPlan": {
+      "Type": "AWS::Backup::BackupPlan",
+      "Condition": "ScheduleEnabled",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Daily recovery points complement DynamoDB point-in-time recovery.",
+          "must": "Run only after the owner verifies the advanced DynamoDB prerequisite and approves cost."
+        }
+      },
+      "Properties": {
+        "BackupPlan": {
+          "BackupPlanName": { "Fn::Sub": "${AWS::StackName}-daily" },
+          "BackupPlanRule": [
+            {
+              "RuleName": "DynamoDBToProtectedVault",
+              "ScheduleExpression": "cron(0 5 ? * * *)",
+              "ScheduleExpressionTimezone": "Etc/UTC",
+              "StartWindowMinutes": 60,
+              "CompletionWindowMinutes": 240,
+              "Lifecycle": { "DeleteAfterDays": 14 },
+              "TargetBackupVault": { "Ref": "CompatibilityVault" },
+              "TargetLogicallyAirGappedBackupVaultArn": { "Ref": "ProtectedVault" },
+              "RecoveryPointTags": { "project": "revertguard", "revertguard-backup": "yes" },
+              "CopyActions": {
+                "Fn::If": [
+                  "CopyConfigured",
+                  [
+                    {
+                      "DestinationBackupVaultArn": { "Ref": "IndependentCopyVaultArn" },
+                      "Lifecycle": { "DeleteAfterDays": 14 }
+                    }
+                  ],
+                  { "Ref": "AWS::NoValue" }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "BackupSelection": {
+      "Type": "AWS::Backup::BackupSelection",
+      "Condition": "ScheduleEnabled",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Explicit selection protects the application data and registration ledger.",
+          "must": "Keep both table ARNs exact without tags or wildcards for resource selection."
+        }
+      },
+      "Properties": {
+        "BackupPlanId": { "Ref": "BackupPlan" },
+        "BackupSelection": {
+          "SelectionName": "RevertGuardDevelopmentTables",
+          "IamRoleArn": { "Fn::GetAtt": ["BackupSourceRole", "Arn"] },
+          "Resources": [
+            {
+              "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${StateTableName}"
+            },
+            {
+              "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${SignupLedgerTableName}"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "ProtectedVaultArn": { "Value": { "Ref": "ProtectedVault" } },
+    "ProtectedVaultName": { "Value": { "Fn::Sub": "${AWS::StackName}-protected" } },
+    "CompatibilityVaultName": { "Value": { "Ref": "CompatibilityVault" } },
+    "BackupSourceRoleArn": { "Value": { "Fn::GetAtt": ["BackupSourceRole", "Arn"] } },
+    "BackupPlanId": { "Condition": "ScheduleEnabled", "Value": { "Ref": "BackupPlan" } }
+  }
+}

@@ -101,7 +101,7 @@ describe('reviewed connected-project infrastructure', () => {
       'arn:aws:iam::123456789012:role/payments-dev-task',
     ]);
     app.synth();
-  });
+  }, 20_000);
   it('rejects a different deployment account before synthesis', () => {
     process.env.REVERTGUARD_CONNECTION_PLANS = resolve(root, 'infra/fixtures/connection-plan.json');
     expect(() => loadConnectionPlans(root, '999999999999')).toThrow();

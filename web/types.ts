@@ -1,7 +1,9 @@
 import type { components } from './generated/schema';
 
-// The API serializes defaults and nullable fields in every response.
-export type Incident = Required<components['schemas']['Incident']>;
+// The approval gate is optional when an incident came from an earlier deployment.
+type IncidentSchema = components['schemas']['Incident'];
+export type Incident = Required<Omit<IncidentSchema, 'approval_gate'>> &
+  Pick<IncidentSchema, 'approval_gate'>;
 export type Status = Incident['status'];
 export type Evidence = components['schemas']['Evidence'];
 export type AuditEvent = components['schemas']['AuditEvent'];

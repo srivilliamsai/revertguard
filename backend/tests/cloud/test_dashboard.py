@@ -1,6 +1,7 @@
 """SDK-mocked dashboard tests are not live AWS acceptance evidence."""
 
 import json
+from collections import Counter
 from unittest.mock import Mock
 
 import pytest
@@ -52,6 +53,36 @@ def test_cloud_dashboard_never_calls_target_or_recovery_controller(aws_store):
     service.deployment.assert_not_called()
     service.get_incident.assert_not_called()
     assert "alice" not in result.model_dump_json()
+
+
+def test_dashboard_strongly_reads_each_required_record_once(aws_store, monkeypatch):
+    write(aws_store, "recent")
+    write(aws_store, "archive", created_at="2020-02-01")
+    write(aws_store, "foreign", owner="bob")
+    aws_store.put_new(
+        "PROJECT#old",
+        {"owner": "alice", "id": "old", "name": "Archive", "created_at": "2020-01-01"},
+    )
+    keys_read = Counter()
+    original = aws_store.client.batch_get_item
+
+    def batch(**kwargs):
+        config = kwargs["RequestItems"][aws_store.table_name]
+        assert config["ConsistentRead"]
+        keys_read.update(row["pk"]["S"] for row in config["Keys"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(aws_store.client, "batch_get_item", batch)
+    source = CloudDashboardSource(aws_store, 10)
+    result = source.read("alice", "2026-11-26", "2026-11-28")
+    assert [row["id"] for row in result.incidents] == ["recent"]
+    assert [row["id"] for row in result.projects] == ["old"]
+    assert keys_read["INC#recent"] == keys_read["PROJECT#old"] == 1
+    assert keys_read["INC#archive"] == keys_read["INC#foreign"] == 0
+    keys_read.clear()
+    result = source.read("alice", "0000", "2026-11-28")
+    assert {row["id"] for row in result.incidents} == {"recent", "archive"}
+    assert keys_read["INC#recent"] == keys_read["INC#archive"] == 1
 
 
 def test_cloud_health_refresh_preserves_allowance_and_throttles(aws_store):
