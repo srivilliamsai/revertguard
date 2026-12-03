@@ -1,87 +1,68 @@
 # RevertGuard
 
-RevertGuard investigates AWS deployment failures and prepares a recovery proposal for
-an operator to approve. It connects deployment state, application errors and an approved
-runbook to a specific healthy release, then verifies the service after recovery.
+RevertGuard investigates failed AWS deployments, proposes a specific healthy release,
+and verifies recovery after an operator approves the exact rollback.
 
-[Open RevertGuard](https://d2djp5uky1a2hf.cloudfront.net) ·
-[Read the user manual](docs/USER-MANUAL.md) ·
-[View recorded evidence](https://d2djp5uky1a2hf.cloudfront.net/proof)
+[Live demo](https://d2djp5uky1a2hf.cloudfront.net) ·
+[Recorded evidence](https://d2djp5uky1a2hf.cloudfront.net/proof) ·
+[User manual](docs/USER-MANUAL.md)
 
-## How recovery works
+## How it works
 
-Register the application's deployment resources, save an immutable healthy release,
-and configure its health checks and AWS permissions. A configured failure signal or
-an operator report in Workspace can start an investigation.
+1. A configured CloudWatch alarm, CodePipeline failure, or operator report starts an investigation.
+2. Amazon Bedrock AgentCore reads the current deployment, bounded application logs, and the approved runbook. Bedrock Guardrails screen the request, evidence, and recommendation.
+3. The controller can propose an exact rollback when the evidence supports a regression. The operator reviews the target, versions, deployment revision, and expiry.
+4. A separate executor claims the authenticated approval once, checks that the deployment still matches it, restores the saved release, and verifies health.
 
 ```mermaid
-flowchart TD
-  accTitle: RevertGuard recovery flow
-  accDescr: A deployment signal or operator report starts a read-only investigation. An approved rollback runs once after the executor validates the target, revision, and approval.
-  Signal["CloudWatch, CodePipeline, or operator report"] --> Investigate["AgentCore and Bedrock gather read-only evidence"]
-  Investigate --> Proposal{"Eligible rollback proposal?"}
-  Proposal -->|No| Review["Record no action or request review"]
-  Proposal -->|Yes| Decision{"Operator approves?"}
-  Decision -->|Rejected or expired| Stop["Record why recovery stopped"]
-  Decision -->|Approved| Validate{"Approval and deployment still valid?"}
-  Validate -->|No| Stop
-  Validate -->|Yes| Recover["Execute rollback once and verify health"]
-  Recover --> Outcome["Record recovery result or request review"]
+flowchart LR
+  accTitle: RevertGuard recovery path
+  accDescr: A configured failure signal starts a read-only investigation. An operator approves an exact proposal. The executor verifies the deployment before restoring and checking the healthy release.
+  Failure["Failure signal or operator report"] --> Read["Read-only investigation"]
+  Read --> Proposal{"Eligible rollback?"}
+  Proposal -->|No| Review["No action or operator review"]
+  Proposal -->|Yes| Approval["Exact operator approval"]
+  Approval --> Execute["Single-use execution with revision check"]
+  Execute --> Health["Verify restored release and record outcome"]
 ```
 
-The AgentCore managed harness reads deployment state, recent errors, and the approved
-runbook through scoped tools. Bedrock Guardrails screen request and evidence content.
-A rollback proposal requires evidence of a deployment regression. The approval card
-shows the target, environment, versions, region, revision, and expiry before an
-authenticated operator chooses **Approve rollback** or **Reject proposal**. The separate
-executor records uncertain outcomes for review before any further change.
-
-CloudWatch alarms monitor recovery workflow failures, and DynamoDB point-in-time
-recovery protects the State table. [AWS setup and recovery procedures](docs/AWS-MIGRATION.md#workflow-alerts-and-state-recovery)
+The published AWS example shows the Checkout API returning from Lambda v9 to v8.
+Its checkout, pricing, and contract checks passed on v8. The Evidence page dates
+that result and identifies the separate request-screening and simulator evidence.
+[Live validation and evidence scope](docs/testing/aws-live-validation.md)
 
 ## Supported deployments
 
-| Platform                      | Recovery unit                                                   |
-| ----------------------------- | --------------------------------------------------------------- |
-| AWS Lambda                    | A published function version behind a registered alias          |
-| Amazon ECS                    | A saved task definition with pinned container images            |
-| EC2 through CodeDeploy        | A versioned application bundle for an in-place deployment group |
-| S3 website through CloudFront | A sealed release prefix and pinned asset manifest               |
+A project represents one reviewed development or staging deployment.
 
-Connections are limited to reviewed development or staging deployments. Each project
-represents one deployment unit. Database migrations, coordinated releases across
-multiple services and arbitrary repair scripts are outside the current scope.
+| Platform               | Recovery unit                                                        |
+| ---------------------- | -------------------------------------------------------------------- |
+| AWS Lambda             | Published function version behind a registered alias                 |
+| Amazon ECS             | Saved task definition with digest-pinned images on a rolling service |
+| EC2 through CodeDeploy | Versioned application bundle for an in-place deployment group        |
+| S3 through CloudFront  | Sealed website release prefix and pinned asset manifest              |
 
-Recorded AWS recovery evidence covers the `checkout-dev` Lambda target. Other
-connectors need application-specific setup and live validation before use. See
-[Connecting projects](docs/CONNECTING-PROJECTS.md) for requirements, including the shared
-deployment guard required by ECS and CodeDeploy.
+Register the exact provider resources, save an immutable healthy release, and
+configure read-only health checks. The AWS owner reviews and activates the
+connection. ECS and CodeDeploy also require coordinated deployment writers.
+[Connect an application](docs/CONNECTING-PROJECTS.md)
 
-## Use the application
+## Use RevertGuard
 
-Cloud workspace access requires a Cognito account approved by the owner. When registration is open, five new users can create accounts, verify their email and enroll an authenticator. Existing operators use **Sign in**. After approval and sign-in:
+| View      | What you can do                                                                  |
+| --------- | -------------------------------------------------------------------------------- |
+| Dashboard | Check recorded health, see pending approvals, filter history, and export reports |
+| Workspace | Investigate a failure and review its evidence, proposal, and execution result    |
+| Projects  | Register deployment resources, save releases, and manage connection readiness    |
+| Evidence  | View redacted recovery and screening results without signing in                  |
 
-- **Dashboard** shows recorded service health, pending decisions and incident history,
-  with search and ten records per page. Choose **All dates** in incident history to
-  find older records. Metrics and CSV/JSON exports use the selected period and project
-  and cover up to 500 indexed records.
-- **Workspace** shows the selected investigation, proposed change and approval
-  controls. Deployment fields are readable, with original evidence and logs available
-  in expandable sections.
-- **Projects** manages application connections, healthy releases, health checks and
-  optional failure signals. Registering a project does not grant AWS permissions.
+New cloud accounts need owner approval before they can enter the workspace.
+Existing operators can sign in from the home page or a protected incident link.
+[Sign-in and recovery steps](docs/USER-MANUAL.md)
 
-Sign-in opens Dashboard. Protected incident and project links return to the requested
-page after authentication. The public Evidence page contains dated, redacted records
-and can be viewed without signing in.
+## Run the simulator
 
-New investigations use the configured allowance. When it is exhausted, existing
-records remain accessible. See [AWS setup and deployment](docs/AWS-MIGRATION.md) to
-configure your own environment, operator access and budget.
-
-## Development
-
-Requirements: Node.js 22.12 or later, Python 3.14 and uv.
+Install Node.js 22.12 or later, Python 3.14, and uv.
 
 ```sh
 npm ci
@@ -89,30 +70,30 @@ uv sync --frozen --extra cloud
 npm run dev
 ```
 
-Open <http://127.0.0.1:5187>. The default development app is a deterministic simulator;
-it does not connect to AWS or invoke Bedrock. AWS mode requires separate reviewed
-infrastructure and permissions. Keep credentials and deployment outputs out of the
-repository. Dependency lockfiles are included for reproducible installs.
-
-## Verification
-
-GitHub CI checks application and API behavior, recovery conformance, and both browser
-suites. CodeQL scans Python, JavaScript and TypeScript, and GitHub Actions workflows.
-Supply-chain reports cover OpenSSF Scorecard and dependency advisories.
-[Functional CI](https://github.com/srivilliamsai/revertguard/actions/workflows/check.yml) ·
-[CodeQL](https://github.com/srivilliamsai/revertguard/actions/workflows/codeql.yml) ·
-[Supply-chain reports](https://github.com/srivilliamsai/revertguard/actions/workflows/supply-chain.yml)
+Open <http://127.0.0.1:5187>, choose **Open dashboard**, then use **Workspace** to
+practice an investigation and approval. The simulator uses deterministic evidence
+and a local test deployment. For your own AWS development environment, follow the
+[deployment guide](docs/operations/deployment-guide.md).
 
 ## Documentation
 
-- [Connect an application](docs/CONNECTING-PROJECTS.md)
-- [AWS setup and deployment](docs/AWS-MIGRATION.md)
-- [Verified releases](docs/RELEASE.md)
-- [Operations and disaster recovery](docs/OPERATIONS.md)
-- [Architecture and API contracts](docs/ARCHITECTURE.md)
-- [Recovery rules and enforcement](docs/RULES.md)
-- [Development and contribution guide](docs/DEVELOPMENT.md)
-- [References and third-party licenses](docs/REFERENCES.md)
+| Area                      | Guide                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Design and implementation | [Architecture](docs/architecture/README.md), [high-level design](docs/architecture/HLD.md), [low-level design](docs/architecture/LLD.md)                                                                               |
+| API                       | [Authentication, endpoints, and examples](docs/api/README.md)                                                                                                                                                          |
+| Security                  | [Threat model](docs/security/threat-model.md), [IAM](docs/security/iam-policies.md), [Guardrails](docs/security/agent-guardrails.md), [adversarial testing](docs/security/adversarial-testing.md)                      |
+| Testing                   | [Test strategy](docs/testing/test-strategy.md), [AWS live validation](docs/testing/aws-live-validation.md)                                                                                                             |
+| Operations                | [Deployment](docs/operations/deployment-guide.md), [monitoring](docs/operations/monitoring-guide.md), [backup and recovery](docs/operations/backup-recovery.md), [troubleshooting](docs/operations/troubleshooting.md) |
+| Contributors              | [Development guide](docs/DEVELOPMENT.md), [verified releases](docs/RELEASE.md), [references and third-party licenses](docs/REFERENCES.md)                                                                              |
+
+## Verification
+
+GitHub Actions checks application and API behavior, recovery conformance, and
+both browser suites. CodeQL scans Python, JavaScript/TypeScript, and workflows.
+The supply-chain job checks dependencies and OpenSSF Scorecard.
+[Functional CI](https://github.com/srivilliamsai/revertguard/actions/workflows/check.yml) ·
+[CodeQL](https://github.com/srivilliamsai/revertguard/actions/workflows/codeql.yml) ·
+[Supply-chain reports](https://github.com/srivilliamsai/revertguard/actions/workflows/supply-chain.yml)
 
 ## License
 

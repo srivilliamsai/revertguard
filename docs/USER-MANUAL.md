@@ -12,7 +12,7 @@ RevertGuard helps you decide whether to restore an earlier release when a deploy
 
 ## 1. Sign in
 
-**Existing operator.** Open the home page, choose **Sign in**, and enter your RevertGuard email and password on the Cognito page. Use your temporary password if you received an invitation. Follow the password-change prompt, then enter the current six-digit code from your authenticator. A normal sign-in opens **Dashboard**. Signing in from an incident or project link returns you there.
+**Existing operator.** Open the home page, choose **Sign in**, and enter your RevertGuard email and password on the Cognito page. Use your temporary password if you received an invitation. Follow the password-change prompt, then enter the current six-digit code from your authenticator. A normal sign-in opens **Dashboard**. Signing in from an incident or project link returns you there. Complete the redirect in the same browser tab.
 
 **New user.** When public registration is open, choose **Create account** on the home page. Enter your email and choose a password. Enter the confirmation code sent to your email. At authenticator setup, scan the QR code with your authenticator app and enter its current six-digit code on the sign-in page. Keep passwords, QR codes and verification codes private.
 
@@ -20,7 +20,7 @@ RevertGuard helps you decide whether to restore an earlier release when a deploy
 
 There are five places for new accounts in this rollout. An unfinished registration holds its place while you verify your email. If you see **Registration is full. Existing users can still sign in.**, use **Sign in** for an existing account. The owner can also close registration while updating the service. Password reset uses the **Forgot your password?** link and does not consume another place.
 
-The website uses its own operator login. You can use it without opening the AWS console or running an AWS CLI command. To end your session, choose the **Sign out** icon at the top right.
+The website uses its own operator login. Use the browser for investigation and approval. AWS owner tasks such as IAM setup and connection activation use the AWS console or the reviewed deployment workflow. To end your workspace session, choose **Sign out** at the top right.
 
 ## 2. Read a completed recovery
 
@@ -62,7 +62,7 @@ flowchart TD
 1. Open **Dashboard → Needs your attention → Review proposal**. In **Workspace**, you can also select the incident from **Recent incidents**. The approval buttons appear on the selected incident.
 2. Read **Recovery proposal**. Check the service, environment, region, current version, proposed healthy version, and revision. The revision identifies the deployment state that was reviewed. In the recorded example, the proposal applied to the `dev` alias of `revertguard-checkout-dev` in `us-east-1`, from **v9 to v8**.
 3. If you intend that exact change, choose **Approve rollback** once before the five-minute approval window ends. Choose **Reject proposal** if the change is inappropriate. Approval authorizes a real change in **AWS sandbox**.
-4. Keep the same incident open. **Recovering** means the operation is under way. **Recovery verified** and **Healthy state restored.** identify a successful result. Check the restored version and the number of checks passed. On Dashboard, **Your services** shows the recorded health and release.
+4. Keep the same incident open. **Recovering** means the operation is under way. **Recovery verified** identifies a successful AWS result. **Healthy state restored.** is also used in the simulator. Check the restored version and the number of checks passed. On Dashboard, **Your services** shows the recorded health and release.
 
 | If you see                                        | What to do                                                                                                                                                                                                           |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ flowchart TD
     V --> U["Write outcome and audit history"]
 ```
 
-Bedrock Guardrails screen incident and evidence content. If the executor cannot verify the outcome, the incident remains available for review. A later read-only check can confirm the result without repeating the rollback. [Architecture and API contracts](ARCHITECTURE.md)
+Bedrock Guardrails screen incident and evidence content. If the executor cannot verify the outcome, the incident remains available for review. A later read-only check can confirm the result without repeating the rollback. [AI architecture](architecture/ai-architecture.md) · [API guide](api/README.md)
 
 ## 7. Use Dashboard for ongoing work
 
@@ -132,4 +132,8 @@ npm run dev
 
 Open [the local app](http://127.0.0.1:5187), check that the header says **Local demo**, and choose **Open dashboard**. The simulator creates a local session without Cognito and uses a deterministic investigator without calling Bedrock. Open **Workspace** and follow sections 3 and 4. For a simulated project with a healthy release selected, **Projects → Simulate failed deployment** lets you practice the failure-signal path too.
 
-For your own AWS installation, follow the [AWS setup and deployment guide](AWS-MIGRATION.md). Published live recovery evidence covers the `checkout-dev` Lambda deployment. Validate each additional connector against its own application and health checks before relying on it.
+For your own AWS installation, follow the [AWS setup and deployment guide](AWS-MIGRATION.md). Published live recovery evidence covers the `checkout-dev` Lambda deployment. Validate each additional connector against its own application and health checks before relying on it. [AWS validation checklist](testing/aws-live-validation.md)
+
+## 9. Get help
+
+Use the [troubleshooting guide](operations/troubleshooting.md) for sign-in loops, missing approval buttons, exhausted allowance, and uncertain recovery. For an incident that needs review, give the owning operator the incident link and its latest **Activity** entry.
