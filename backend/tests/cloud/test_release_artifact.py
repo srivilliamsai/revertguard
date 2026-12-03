@@ -339,6 +339,42 @@ def test_in_place_state_change_cannot_drop_retention(releases):
         )
 
 
+def test_prepare_keeps_the_original_assembly_free_of_publication_cache(
+    releases, tmp_path, monkeypatch
+):
+    stage = tmp_path / "release"
+    assembly = stage / "assembly"
+    assembly.mkdir(parents=True)
+    (assembly / "manifest.json").write_bytes(b"attested staging metadata")
+    original_digest = releases.assembly_digest(stage)
+    staged = {"account": "123456789012", "revision": REVISION, "template_sha256": "f" * 64}
+    args = SimpleNamespace(profile="revertguard-deploy", approve_synth=releases.digest(staged))
+    monkeypatch.setattr(releases, "checked_stage", lambda *_args: (stage, staged, {}))
+    monkeypatch.setattr(releases, "deployment_session", lambda *_args: Mock())
+    monkeypatch.setattr(
+        releases,
+        "checked_stack",
+        lambda *_args: {
+            "StackId": "reviewed-dev-stack",
+            "StackStatus": "UPDATE_COMPLETE",
+            "CreationTime": datetime(2026, 1, 1, tzinfo=UTC),
+        },
+    )
+    monkeypatch.setattr(releases, "review_changeset", lambda *_args: {"change_set_id": "queued"})
+
+    def publish(command, **_kwargs):
+        active = Path(command[command.index("--app") + 1])
+        assert active != assembly
+        assert (active / "manifest.json").read_bytes() == (assembly / "manifest.json").read_bytes()
+        (active / ".cache").mkdir()
+        (active / ".cache/aws-upload.zip").write_bytes(b"CDK upload cache")
+
+    monkeypatch.setattr(releases.subprocess, "run", publish)
+    releases.prepare(tmp_path, args, Mock())
+    assert releases.assembly_digest(stage) == original_digest
+    assert (stage / "change-set.json").is_file()
+
+
 def test_stale_or_changed_approval_is_rejected_before_aws(releases, monkeypatch, tmp_path):
     monkeypatch.setattr(releases, "checked_stage", lambda *args: (tmp_path, {}, {}))
     monkeypatch.setattr(releases, "deployment_plan", lambda *args: {"change_set_id": "approved"})

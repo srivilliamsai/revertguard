@@ -555,36 +555,41 @@ def prepare(root, args, checked_identity):
         for key in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CA_BUNDLE")
         if key in os.environ
     }
-    subprocess.run(
-        [
-            "node",
-            str(stage / "source/node_modules/aws-cdk/bin/cdk"),
-            "deploy",
-            STACK,
-            "--app",
-            str(stage / "assembly"),
-            "--profile",
-            args.profile,
-            "--toolkit-stack-name",
-            TOOLKIT,
-            "--method",
-            "prepare-change-set",
-            "--change-set-name",
-            name,
-            "--require-approval",
-            "never",
-            "--previous-parameters",
-            "true",
-            "--parameters",
-            f"{STACK}:ArtifactRevision={staged['revision']}",
-            "--no-lookups",
-            "--telemetry=false",
-            "--notices=false",
-        ],
-        cwd=stage,
-        env=env,
-        check=True,
-    )
+    # CDK creates ZIP caches inside its input assembly during asset publication.
+    # Keep the reviewed assembly byte-for-byte intact for execution and verification.
+    with tempfile.TemporaryDirectory(prefix="publish-", dir=stage) as temp:
+        published = Path(temp) / "assembly"
+        shutil.copytree(stage / "assembly", published)
+        subprocess.run(
+            [
+                "node",
+                str(stage / "source/node_modules/aws-cdk/bin/cdk"),
+                "deploy",
+                STACK,
+                "--app",
+                str(published),
+                "--profile",
+                args.profile,
+                "--toolkit-stack-name",
+                TOOLKIT,
+                "--method",
+                "prepare-change-set",
+                "--change-set-name",
+                name,
+                "--require-approval",
+                "never",
+                "--previous-parameters",
+                "true",
+                "--parameters",
+                f"{STACK}:ArtifactRevision={staged['revision']}",
+                "--no-lookups",
+                "--telemetry=false",
+                "--notices=false",
+            ],
+            cwd=stage,
+            env=env,
+            check=True,
+        )
     if baseline(checked_stack(cf, staged["account"])) != prior:
         raise ValueError("The running stack changed during preparation. Review a fresh release.")
     plan = {
